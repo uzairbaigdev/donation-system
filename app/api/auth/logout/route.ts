@@ -3,6 +3,7 @@ import { SESSION_COOKIE_NAME } from "@/lib/session";
 import { NextResponse } from "next/server";
 
 async function handlePOST(request: Request) {
+<<<<<<< HEAD
   const apiBaseUrl = process.env.API_BASE_URL?.trim();
   if (apiBaseUrl) {
     const headers = new Headers();
@@ -28,6 +29,8 @@ async function handlePOST(request: Request) {
     }
   }
 
+=======
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   const response = NextResponse.redirect(new URL("/sign-in", request.url), 303);
   response.cookies.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,

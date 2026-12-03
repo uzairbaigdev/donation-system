@@ -7,13 +7,22 @@ import type { UserSession } from "@/lib/session";
 import type { QueryResult, QueryResultRow } from "pg";
 import { deletableRoles, editableRoles } from './permissions';
 
+<<<<<<< HEAD
 export type TeamRole = "admin" | "city_manager" | "inquiry_officer" | "rider";
+=======
+export type TeamRole = "admin" | "city_manager" | "inquiry_officer" | "rider" | "collection_officer" | "installation_officer";
+export type RiderOfficerType = "collection_officer" | "installation_officer";
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 export type TeamAccount = {
   id: string;
   name: string;
   email: string;
   phone: string;
+<<<<<<< HEAD
   role: "City Admin" | "Branch Admin" | "Inquiry Officer" | "Rider";
+=======
+  role: "City Admin" | "Branch Admin" | "Inquiry Officer" | "Collection Officer" | "Installation Officer";
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   cityId: string | null;
   cityName: string | null;
   branchId: string | null;
@@ -48,11 +57,19 @@ export async function listActiveTeamAreas(cityId?: string | null, branchId?: str
   return result.rows;
 }
 
+<<<<<<< HEAD
 function getTeamRoleLabel(role: TeamRole): TeamAccount["role"] {
   if (role === "admin") return "City Admin";
   if (role === "city_manager") return "Branch Admin";
   if (role === "inquiry_officer") return "Inquiry Officer";
   return "Rider";
+=======
+function getTeamRoleLabel(role: TeamRole, officerType?: RiderOfficerType | null): TeamAccount["role"] {
+  if (role === "admin") return "City Admin";
+  if (role === "city_manager") return "Branch Admin";
+  if (role === "inquiry_officer") return "Inquiry Officer";
+  return officerType === "installation_officer" ? "Installation Officer" : "Collection Officer";
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 }
 
 export async function listTeamAccounts(session: UserSession): Promise<TeamAccount[]> {
@@ -68,6 +85,7 @@ export async function listTeamAccounts(session: UserSession): Promise<TeamAccoun
       parameters.push(session.userId);
       const inquiryParam = `$${parameters.length}`;
       filter += ` AND (
+<<<<<<< HEAD
         r.role_key = 'rider'
         OR (
           r.role_key IN ('city_manager', 'branch_admin')
@@ -100,27 +118,84 @@ export async function listTeamAccounts(session: UserSession): Promise<TeamAccoun
           )
         )
       )`;
+=======
+        r.role_key = 'rider' OR (r.role_key IN ('city_manager', 'branch_admin') AND EXISTS (
+          SELECT 1 FROM team_member_branch_assignments target_assignment
+          WHERE target_assignment.team_id = u.team_id AND target_assignment.city_id = u.city_id
+            AND EXISTS (
+              SELECT 1 FROM inquiry_area_assignments inquiry_assignment
+              JOIN managed_areas inquiry_area ON inquiry_area.area_id = inquiry_assignment.area_id
+                AND inquiry_area.city_id = inquiry_assignment.city_id
+              WHERE inquiry_assignment.team_id = ${inquiryParam}
+                AND inquiry_assignment.city_id = u.city_id AND inquiry_area.status = 'active'
+                AND (inquiry_area.branch_id IS NULL OR inquiry_area.branch_id = target_assignment.branch_id OR EXISTS (
+                  SELECT 1 FROM area_branch_assignments area_branch
+                  WHERE area_branch.area_id = inquiry_area.area_id AND area_branch.city_id = inquiry_area.city_id
+                    AND area_branch.branch_id = target_assignment.branch_id
+                ))
+            )
+        ))`;
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
     } else {
       filter += " AND r.role_key = 'rider'";
     }
   }
+<<<<<<< HEAD
+=======
+  const branchColumns = session.role === "super_admin"
+    ? "NULL::VARCHAR AS branch_id, NULL::TEXT AS branch_name"
+    : "CASE WHEN r.role_key = 'rider' THEN NULL ELSE COALESCE(u.branch_id, primary_branch.branch_id) END AS branch_id, CASE WHEN r.role_key = 'rider' THEN NULL ELSE branch_names.branch_name END AS branch_name";
+  const branchJoins = session.role === "super_admin" ? "" : `
+    LEFT JOIN LATERAL (
+      SELECT branch.branch_id FROM branches branch
+      WHERE branch.city_id = u.city_id AND (
+        branch.branch_id = u.branch_id OR EXISTS (
+          SELECT 1 FROM team_member_branch_assignments assignment
+          WHERE assignment.team_id = u.team_id AND assignment.branch_id = branch.branch_id
+        )
+      )
+      ORDER BY CASE WHEN branch.branch_id = u.branch_id THEN 0 ELSE 1 END, branch.branch_name
+      LIMIT 1
+    ) primary_branch ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT string_agg(branch.branch_name, ', ' ORDER BY branch.branch_name) AS branch_name
+      FROM branches branch
+      WHERE branch.city_id = u.city_id AND (
+        branch.branch_id = u.branch_id OR EXISTS (
+          SELECT 1 FROM team_member_branch_assignments assignment
+          WHERE assignment.team_id = u.team_id AND assignment.branch_id = branch.branch_id
+        )
+      )
+    ) branch_names ON TRUE`;
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   const result = await getDatabasePool().query<QueryResultRow & {
     team_id: string; full_name: string; email: string; phone: string; role_key: TeamRole;
     city_id: string | null; city_name: string | null;
     branch_id: string | null; branch_name: string | null;
     assigned_zone: string | null; account_status: TeamAccount["accountStatus"];
+<<<<<<< HEAD
     employment_status: TeamAccount["employmentStatus"];
+=======
+    employment_status: TeamAccount["employmentStatus"]; officer_type: RiderOfficerType | null;
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
     assigned_area_ids: string[] | null; assigned_areas: string[] | null; created_at: Date | null;
   }>(`
     SELECT u.team_id, u.full_name, u.email, u.phone, u.account_status,
       CASE r.role_key WHEN 'city_admin' THEN 'admin' WHEN 'branch_admin' THEN 'city_manager' ELSE r.role_key END AS role_key, u.city_id, city.city_name,
+<<<<<<< HEAD
       rider.assigned_zone, rider.employment_status, u.created_at,
       '{}'::text[] AS assigned_area_ids,
       '{}'::text[] AS assigned_areas
+=======
+      rider.assigned_zone, rider.employment_status, rider.officer_type, u.created_at,
+      CASE WHEN r.role_key = 'rider' THEN '{}'::text[] ELSE rider_areas.area_ids END AS assigned_area_ids,
+      CASE WHEN r.role_key = 'rider' THEN '{}'::text[] ELSE rider_areas.area_names END AS assigned_areas, ${branchColumns}
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
     FROM team_members u
     JOIN roles r ON r.role_id = u.role_id
     LEFT JOIN cities city ON city.city_id = u.city_id
     LEFT JOIN riders rider ON rider.team_id = u.team_id
+<<<<<<< HEAD
     WHERE u.identity_type = 'login_account' AND u.deleted_at IS NULL AND ${filter}
     ORDER BY u.created_at DESC, u.full_name
   `, parameters);
@@ -187,6 +262,29 @@ export async function listTeamAccounts(session: UserSession): Promise<TeamAccoun
     assignedAreaIds: row.role_key === "rider" ? [] : (areasByTeam.get(row.team_id)?.ids ?? []),
     assignedAreas: row.role_key === "rider" ? [] : (areasByTeam.get(row.team_id)?.names ?? []),
     accountStatus: row.account_status,
+=======
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(
+        (SELECT array_agg(area.area_id::text ORDER BY area.area_name) FROM rider_area_assignments assignment JOIN managed_areas area ON area.area_id = assignment.area_id WHERE assignment.rider_id = rider.rider_id),
+        (SELECT array_agg(area.area_id::text ORDER BY area.area_name) FROM inquiry_area_assignments assignment JOIN managed_areas area ON area.area_id = assignment.area_id WHERE assignment.team_id = u.team_id),
+        '{}'::text[]
+      ) AS area_ids,
+      COALESCE(
+        (SELECT array_agg(area.area_name::text ORDER BY area.area_name) FROM rider_area_assignments assignment JOIN managed_areas area ON area.area_id = assignment.area_id WHERE assignment.rider_id = rider.rider_id),
+        (SELECT array_agg(area.area_name::text ORDER BY area.area_name) FROM inquiry_area_assignments assignment JOIN managed_areas area ON area.area_id = assignment.area_id WHERE assignment.team_id = u.team_id),
+        '{}'::text[]
+      ) AS area_names
+    ) rider_areas ON TRUE
+    ${branchJoins}
+    WHERE u.identity_type = 'login_account' AND u.deleted_at IS NULL AND ${filter}
+    ORDER BY u.created_at DESC, u.full_name
+  `, parameters);
+  return result.rows.map((row) => ({
+    id: row.team_id, name: row.full_name, email: row.email, phone: row.phone,
+    role: getTeamRoleLabel(row.role_key, row.officer_type), cityId: row.city_id, cityName: row.city_name,
+    branchId: row.branch_id, branchName: row.branch_name,
+    zone: row.assigned_zone, assignedAreaIds: row.assigned_area_ids ?? [], assignedAreas: row.assigned_areas ?? [], accountStatus: row.account_status,
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
     employmentStatus: row.employment_status, createdAt: row.created_at?.toISOString() ?? null,
   }));
 }
@@ -340,10 +438,17 @@ export async function isCurrentLoginSession(session: UserSession): Promise<boole
 export async function createTeamAccount(input: {
   name: string; email: string; phone: string; passwordHash: string; role: TeamRole;
   cityId: string; accountStatus: TeamAccount["accountStatus"];
+<<<<<<< HEAD
   assignedZone?: string; employmentStatus?: "Active" | "Inactive"; assignedAreaIds?: string[]; assignedAreaSlugs?: string[]; branchIds?: string[]; assignedBranchNames?: string[]; assignedByTeamId?: string;
 }): Promise<TeamAccount> {
   const pool = getDatabasePool();
   const isRider = input.role === "rider";
+=======
+  assignedZone?: string; employmentStatus?: "Active" | "Inactive"; officerType?: RiderOfficerType; assignedAreaIds?: string[]; assignedAreaSlugs?: string[]; branchIds?: string[]; assignedBranchNames?: string[]; assignedByTeamId?: string;
+}): Promise<TeamAccount> {
+  const pool = getDatabasePool();
+  const isRider = input.role === "rider" || input.role === "collection_officer" || input.role === "installation_officer";
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   const branchIds = input.role === "city_manager" ? [...new Set(input.branchIds ?? [])] : [];
   const branchNames = input.assignedBranchNames ?? [];
   let effectiveAreaIds = input.role === "inquiry_officer" ? [...new Set(input.assignedAreaIds ?? [])] : [];
@@ -408,9 +513,15 @@ export async function createTeamAccount(input: {
     }
     if (isRider) {
       await client!.query(`
+<<<<<<< HEAD
         INSERT INTO riders (team_id, employment_status, assigned_zone)
         VALUES ($1, $2, $3)
       `, [account.team_id, input.employmentStatus, 'Citywide']);
+=======
+        INSERT INTO riders (team_id, employment_status, assigned_zone, officer_type)
+        VALUES ($1, $2, $3, $4)
+      `, [account.team_id, input.employmentStatus, 'Citywide', input.officerType ?? (input.role === 'installation_officer' ? 'installation_officer' : 'collection_officer')]);
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
     }
     if (input.role === "inquiry_officer") {
       const areaIds = effectiveAreaIds;
@@ -428,7 +539,11 @@ export async function createTeamAccount(input: {
     revalidateTag("dashboard-db-records", { expire: 0 });
     return {
       id: account.team_id, name: account.full_name, email: account.email, phone: account.phone,
+<<<<<<< HEAD
       role: getTeamRoleLabel(account.role_key), cityId: account.city_id, cityName: account.city_name,
+=======
+      role: getTeamRoleLabel(account.role_key, input.officerType ?? (input.role === 'installation_officer' ? 'installation_officer' : isRider ? 'collection_officer' : null)), cityId: account.city_id, cityName: account.city_name,
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
       branchId: isRider ? null : account.branch_id, branchName: isRider ? null : branchNames.join(", ") || null,
       zone: isRider ? "Citywide" : null,
       assignedAreaIds: effectiveAreaIds,

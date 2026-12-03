@@ -10,9 +10,15 @@ import { Brand } from "@/components/landing/brand";
 import { formatCompactNumber } from "@/lib/number-format";
 
 export const metadata = {
+<<<<<<< HEAD
   title: "Partner Collection Leaderboard | Donation Manager",
   description:
     "See partner rankings based on verified donation collections across Donation Manager locations.",
+=======
+  title: "Partner Collection Leaderboard | Saylani Donation Manager",
+  description:
+    "See partner rankings based on verified donation collections across Saylani Donation Manager locations.",
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 };
 
 export default async function PublicLeaderboardPage() {
@@ -22,7 +28,10 @@ export default async function PublicLeaderboardPage() {
     "partners",
     "collections",
     "donationBoxes",
+<<<<<<< HEAD
     "publicLeaderboardDemo",
+=======
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   ] as const);
   const rankings = getPublicPartnerLeaderboard(records);
   const boxCount = rankings.reduce((sum, partner) => sum + partner.installedBoxes, 0);
@@ -41,7 +50,11 @@ export default async function PublicLeaderboardPage() {
           aria-label="Main navigation"
           className="mx-auto flex h-[76px] max-w-6xl items-center justify-between gap-4 px-4 sm:px-8"
         >
+<<<<<<< HEAD
           <Link href="/" aria-label="Donation Manager home" className="flex min-w-0 items-center gap-3">
+=======
+          <Link href="/" aria-label="Saylani Donation Manager home" className="flex min-w-0 items-center gap-3">
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
             <Brand className="w-[138px] sm:w-[168px]" />
             <span className="hidden h-8 border-l border-[#e3ebe0] pl-3 text-xs font-semibold leading-4 text-[#657568] sm:block">
               Donation Manager
@@ -66,7 +79,11 @@ export default async function PublicLeaderboardPage() {
           />
           <div className="relative max-w-3xl">
             <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[#c7dfa9] sm:text-xs">
+<<<<<<< HEAD
               Donation Manager · Community partners
+=======
+              Saylani Donation Manager · Community partners
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
             </p>
             <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
               Partner Collection Leaderboard

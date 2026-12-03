@@ -43,9 +43,14 @@ export async function listBranchFinanceMonths(branchId: string): Promise<string[
       FROM collections collection
       JOIN branch_box_assignments assignment ON assignment.box_id = collection.box_id
         AND assignment.city_id = collection.city_id
+<<<<<<< HEAD
       JOIN donation_boxes box ON box.box_id = collection.box_id AND box.city_id = collection.city_id
       WHERE assignment.branch_id = $1 AND collection.collection_status <> 'Voided'
         AND collection.is_demo_record = FALSE AND box.is_demo_record = FALSE
+=======
+      WHERE assignment.branch_id = $1 AND collection.collection_status <> 'Voided'
+        AND collection.is_demo_record = FALSE
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
       UNION
       SELECT month FROM branch_operational_costs WHERE branch_id = $1
     ) periods
@@ -84,9 +89,14 @@ export async function getBranchFinanceDetails(branchId: string, month: string): 
       FROM branch_box_assignments assignment
       JOIN collections collection ON collection.box_id = assignment.box_id
         AND collection.city_id = assignment.city_id
+<<<<<<< HEAD
       JOIN donation_boxes box ON box.box_id = collection.box_id AND box.city_id = collection.city_id
       WHERE assignment.branch_id = branch.branch_id AND assignment.city_id = branch.city_id
         AND collection.is_demo_record = FALSE AND box.is_demo_record = FALSE
+=======
+      WHERE assignment.branch_id = branch.branch_id AND assignment.city_id = branch.city_id
+        AND collection.is_demo_record = FALSE
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
         AND ($2::text = 'all' OR TO_CHAR(collection.collection_date, 'YYYY-MM') = $2)
     ) revenue ON TRUE
     LEFT JOIN LATERAL (

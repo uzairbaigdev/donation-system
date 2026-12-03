@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 
+<<<<<<< HEAD
 function getApiBaseUrl() {
   const value = process.env.API_BASE_URL?.trim();
   if (!value) return undefined;
@@ -40,6 +41,10 @@ const nextConfig: NextConfig = {
       ],
     };
   },
+=======
+const nextConfig: NextConfig = {
+  /* config options here */
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   experimental: {
     agentFeedback: true,
   },

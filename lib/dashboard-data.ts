@@ -184,12 +184,15 @@ const dashboardQueries = {
       FROM operational_costs cost JOIN cities city USING (city_id)
       ORDER BY cost.month DESC, city.city_name, cost.cost_record_id
     `,
+<<<<<<< HEAD
   publicLeaderboardDemo: `
       SELECT demo_id, partner_name, city_name,
         verified_funds_pkr, donation_box_count, reporting_period
       FROM public_leaderboard_demo_metrics
       ORDER BY verified_funds_pkr DESC, partner_name
     `,
+=======
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 } as const;
 
 type DashboardData = {
@@ -206,7 +209,10 @@ type DashboardData = {
   boxStatusHistory: DashboardRecord[];
   securityIncidents: DashboardRecord[];
   operationalCosts: DashboardRecord[];
+<<<<<<< HEAD
   publicLeaderboardDemo: DashboardRecord[];
+=======
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 };
 
 type DatasetKey = keyof DashboardData;

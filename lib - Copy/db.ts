@@ -76,7 +76,11 @@ export function getDatabasePool(): Pool {
     max: 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
+<<<<<<< HEAD
     application_name: "donation-manager",
+=======
+    application_name: "saylani-donation-manager",
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   });
 
   pool.on("error", (error) => {

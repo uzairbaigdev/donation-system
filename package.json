@@ -1,5 +1,9 @@
 {
+<<<<<<< HEAD
   "name": "donation-manager",
+=======
+  "name": "saylani-donation-manager",
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -34,12 +38,18 @@
     "test:rider-details-refresh": "jiti scripts/test-rider-details-refresh.mts",
     "migrate:box-coordinates": "jiti scripts/migrate-box-coordinates.mts",
     "migrate:inquiry-areas": "node scripts/migrate-inquiry-officer-areas.mjs",
+<<<<<<< HEAD
     "migrate:rider-single-type": "node scripts/migrate-rider-single-type.mjs",
     "migrate:area-branches": "node scripts/migrate-area-branch-assignments.mjs",
     "migrate:multi-branch-team-assignments": "node scripts/migrate-multi-branch-team-assignments.mjs",
     "migrate:rider-city-scope": "node scripts/migrate-rider-city-scope.mjs",
     "migrate:landing-demo-data": "node scripts/migrate-landing-demo-data.mjs",
     "migrate:public-leaderboard-demo": "node scripts/migrate-public-leaderboard-demo.mjs",
+=======
+    "migrate:area-branches": "node scripts/migrate-area-branch-assignments.mjs",
+    "migrate:multi-branch-team-assignments": "node scripts/migrate-multi-branch-team-assignments.mjs",
+    "migrate:rider-city-scope": "node scripts/migrate-rider-city-scope.mjs",
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
     "migrate:inquiry-route-planner": "node scripts/migrate-inquiry-route-planner.mjs",
     "migrate:branch-operational-costs": "node scripts/migrate-branch-operational-costs.mjs",
     "import:pakistan-geography": "node scripts/import-pakistan-geography.mjs",

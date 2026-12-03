@@ -7,7 +7,11 @@ Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLEle
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{onLine:true,userAgent:'jsdom'}});
 const {createRoot}=await import('react-dom/client');
 const {default:Team}=await createJiti(import.meta.url,{jsx:{runtime:'automatic'},tsconfigPaths:true}).import('../components/dashboard/team-account-management.tsx');
+<<<<<<< HEAD
 const accounts=[{id:'A',name:'City Person',role:'City Admin',email:'city@example.invalid',phone:'+923001234567',accountStatus:'active',employmentStatus:null,cityId:'K',cityName:'Karachi',zone:null},{id:'B',name:'Rider Person',role:'Rider',email:'rider@example.invalid',phone:'+923001234567',accountStatus:'active',employmentStatus:'Active',cityId:'K',cityName:'Karachi',zone:'Citywide'}];
+=======
+const accounts=[{id:'A',name:'City Person',role:'City Admin',email:'city@example.invalid',phone:'+923001234567',accountStatus:'active',employmentStatus:null,cityId:'K',cityName:'Karachi',zone:null},{id:'B',name:'Rider Person',role:'Collection Officer',email:'rider@example.invalid',phone:'+923001234567',accountStatus:'active',employmentStatus:'Active',cityId:'K',cityName:'Karachi',zone:'North'}];
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 accounts.push({...accounts[0],id:'C',name:'Branch Person',role:'Branch Admin',email:'branch@example.invalid'});
 const root=createRoot(document.getElementById('root'));
 const requests=[];
@@ -18,7 +22,11 @@ try {
  assert.equal(document.querySelectorAll('tbody tr').length,3);
  assert.ok(!document.querySelector('tbody').textContent.includes('active / Active'));
  const filter=[...document.querySelectorAll('select')].find(select=>select.parentElement.textContent.includes('Filter team role'));
+<<<<<<< HEAD
  await act(async()=>{filter.value='Rider';filter.dispatchEvent(new Event('change',{bubbles:true}));});
+=======
+ await act(async()=>{filter.value='Collection Officer';filter.dispatchEvent(new Event('change',{bubbles:true}));});
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
  assert.equal(document.querySelectorAll('tbody tr').length,1);assert.ok(document.querySelector('tbody').textContent.includes('Rider Person'));
  await act(async()=>{filter.value='all';filter.dispatchEvent(new Event('change',{bubbles:true}));});
  const edit=document.querySelector('[aria-label="Edit City Person"]');assert.ok(edit);assert.ok(document.querySelector('[aria-label="Edit Rider Person"]'));
@@ -40,16 +48,26 @@ try {
  assert.ok(createForm.querySelector('fieldset legend').textContent.includes('Assigned branch'));
  assert.equal(createForm.querySelector('[name="assignedZone"]'),null);
  await act(async()=>choose(roleSelect,'rider'));
+<<<<<<< HEAD
  assert.equal(createForm.querySelector('fieldset'),null);
  assert.equal(createForm.querySelector('[name="officerType"]'),null);
  assert.equal(createForm.querySelector('[name="assignedZone"]'),null);
+=======
+ assert.ok(createForm.querySelector('fieldset legend').textContent.includes('Assigned branch'));
+ assert.equal(createForm.querySelector('[name="assignedZone"]').required,true);
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
  assert.equal(createForm.querySelector('[name="employmentStatus"]').required,true);
  await act(async()=>root.render(React.createElement(Team,{key:'branch-admin-rider-create-form',actorRole:'city_manager',initialAccounts:accounts,cities:[],branches:[],assignedCity:{cityId:'K',cityName:'Karachi'},assignedBranch:{branchId:'B1',branchName:'Main Branch',cityId:'K'}})));
  await act(async()=>document.querySelector('[aria-controls="team-account-create-form"]').click());
  const managerForm=document.querySelector('#team-account-create-form form');
+<<<<<<< HEAD
  assert.equal(managerForm.querySelector('fieldset'),null);
  assert.equal(managerForm.querySelector('[name="officerType"]'),null);
  assert.equal(managerForm.querySelector('[name="assignedZone"]'),null);
+=======
+ assert.ok(managerForm.querySelector('fieldset legend').textContent.includes('Assigned areas'));
+ assert.equal(managerForm.querySelector('[name="assignedZone"]').required,true);
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
  assert.equal(managerForm.querySelector('[name="employmentStatus"]').required,true);
  console.log('PASS role filtering, branch-scoped Rider form, rider/branch conditional create fields, locked city scope, PATCH payload, saved row refresh and delete confirmation');
 }finally{await act(async()=>root.unmount());dom.window.close();}

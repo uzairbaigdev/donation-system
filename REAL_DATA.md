@@ -6,11 +6,18 @@ City and Branch Admins can now upload their own city's reports from the UI.
 Super Admin is read-only for operational data and can create City Admins only.
 
 The authenticated overview, Collections, Expenses, Box Counts & Public Staff,
+<<<<<<< HEAD
 and Analytics read the imported monthly reports from PostgreSQL. The current
 month's Branch collection line is live: it starts at zero on the 1st and sums
 verified Rider collections from non-demo boxes. The selected reporting year
 defaults to the current Pakistan calendar year. City Admin and Branch Admin
 views remain restricted to the operating city in their session.
+=======
+and Analytics now read the supplied monthly reports from PostgreSQL. City Admin
+and Branch Admin views are restricted to the operating city in their session.
+The year defaults to the latest available year; select **All available years**
+to include the entire workbook.
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 
 ## Source and meaning
 
@@ -79,11 +86,16 @@ archives every nonempty source row and backs up previous report rows in
 `report_import_backups`. It upserts by source sheet/row in one locked transaction,
 then checks each value, month, city, category/channel, box count and record count.
 Identical workbook fingerprints are skipped on rerun. Existing operational
+<<<<<<< HEAD
 records and users are not deleted or reseeded. Monthly report queries read the
 database on each request, so a verified Rider collection appears without a
 restart. For the active month, the live Branch total replaces any Branch workbook
 aggregate for the same month to avoid double-counting; imported Public amounts
 remain separate.
+=======
+records and users are not deleted or reseeded. Restart the app after a command-line
+import to discard any cached report results (normal cache revalidation is 10s).
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 
 This importer updates one authoritative workbook's source-sheet/row slots.
 It is not an append importer for multiple overlapping workbooks. For a replacement
@@ -93,9 +105,13 @@ or leaving stale amounts in the active totals.
 
 ## Operational registers
 
+<<<<<<< HEAD
 Imported source reports and individual operational records remain separately
 identified. The current month's Branch total is calculated from verified live
 collection records; previous months continue to use the imported workbook:
+=======
+Monthly reports and individual operational records remain separate:
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 
 - `/dashboard/transactions`: individual collection and field registers.
 - `/dashboard/inventory`: register actual individual boxes and change statuses.

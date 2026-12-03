@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Donation Manager
 
 **Current data mode:** monthly reports use imported source workbooks for their
@@ -5,6 +6,14 @@ reported history and verified, non-demo Rider collections for the current
 month's Branch total. The live month starts at zero on the 1st and updates after
 verification. Read [REAL_DATA.md](REAL_DATA.md) for reconciliation, import rules,
 city scoping and operational reporting details.
+=======
+# Saylani Donation Manager
+
+**Current data mode:** the main dashboards now use the supplied real monthly
+donation and expense workbook. Read [REAL_DATA.md](REAL_DATA.md) for its meaning,
+source reconciliation, safe import commands, city scoping and operational routes.
+Older demo setup and historical limits below do not describe the current reporting views.
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 
 This app helps a team manage donation boxes, collections, riders, partners, cash handovers, inspections, and incidents. The included sample data is for development only. It is not live financial information.
 
@@ -53,6 +62,7 @@ npm --version
 
 7. Open [http://localhost:3000](http://localhost:3000).
 
+<<<<<<< HEAD
 The database check is at [http://localhost:3000/api/health/database](http://localhost:3000/api/health/database). It should return `{"status":"connected"}` when using this project's local API routes.
 
 To route the web app's `/api/*` requests through the shared API service, set
@@ -86,6 +96,15 @@ For local mobile development:
 The mobile login flow requires the additive migration `backend/database/migrate_mobile_sessions.sql`. It is not applied automatically. Apply it only to an approved development or staging database after verifying the target. Do not run the demo seed on production. Mobile login and Rider workflow acceptance still require a safe test account and target environment.
 
 For an Android preview APK, configure the EAS production environment with `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_PRIVACY_POLICY_URL`, and `EXPO_PUBLIC_EAS_PROJECT_ID`, link the app to the owner's EAS project, then run `npx eas-cli build --platform android --profile preview` from `rider-mobile/mobile/`. A cloud build and EAS credentials are required. The app provides authenticated in-app task notifications; remote push delivery is not integrated.
+=======
+The database check is at [http://localhost:3000/api/health/database](http://localhost:3000/api/health/database). It should return `{"status":"connected"}`.
+
+## Rider app integration
+
+The companion Rider app is in `../saylani-rider-app`. It runs its own Node API and frontend, and shares the manager's PostgreSQL data so rider accounts, assigned tasks, collections, workflow updates, and box-condition reports stay in one source of truth. Its local `.env.local` uses a dedicated restricted database login; keep that file private and do not replace it with the manager's database-owner URL. Start its API with `npm run api` and its Vite frontend with `npm run dev` from the Rider app folder. Rider collection and workflow changes are written to the shared database and appear in the manager app's operational records.
+
+For another environment, provision a restricted Rider database role on the same database used by this manager app, apply the Rider app's `ops/create-box-condition-table.sql` if the table is missing, and set the Rider service's `DATABASE_URL` to that role's connection URL. Set a unique `AUTH_SECRET` and the correct `WEB_ORIGINS` for that environment. Do not expose either database URL in browser code or commit `.env.local` files.
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 
 ## Set up the database
 

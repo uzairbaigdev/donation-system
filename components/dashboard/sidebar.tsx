@@ -52,7 +52,11 @@ export default function Sidebar({
       <Link
         href="/dashboard"
         className="mb-8 flex h-[46px] shrink-0 items-center px-2.5 max-[900px]:justify-center max-[900px]:px-0 max-[600px]:hidden"
+<<<<<<< HEAD
         aria-label="Donation Manager overview"
+=======
+        aria-label="Saylani Donation Manager overview"
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
       >
         <span className="relative shrink-0 max-[900px]:hidden">
           <Brand className="w-[190px] object-contain object-left max-[1100px]:w-[165px]" />
@@ -93,6 +97,7 @@ export default function Sidebar({
             </Link>
           );
         })}
+<<<<<<< HEAD
         {canManageAdmins && (
           <>
             <Link
@@ -122,6 +127,36 @@ export default function Sidebar({
               </span>
             </Link>
           </>
+=======
+        <Link
+          href="/dashboard/insights"
+          aria-current={pathname === "/dashboard/insights" ? "page" : undefined}
+          aria-label="Open Saylani AI"
+          title="Saylani AI"
+          className={`group relative mt-2 flex min-h-[48px] items-center gap-3 overflow-hidden rounded-[10px] border border-[#d9ead2] bg-gradient-to-r from-[#f0f9eb] to-[#fffaf0] px-3 text-left text-[14px] font-bold text-[#276431] transition hover:-translate-y-0.5 hover:border-[#b7d8ad] hover:shadow-[0_8px_20px_rgba(69,125,60,.12)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#61bb46] max-[900px]:justify-center max-[900px]:px-0 max-[600px]:mt-0 max-[600px]:w-[70px] max-[600px]:min-w-[70px] max-[600px]:shrink-0 max-[600px]:min-h-[58px] max-[600px]:flex-col max-[600px]:gap-1 max-[600px]:text-[10px] ${pathname === "/dashboard/insights" ? "ring-2 ring-[#61bb46]/30" : ""}`}
+        >
+          <span className="grid size-7 place-items-center rounded-lg bg-[#dff1d8] text-[#276431] max-[600px]:size-6">
+            <Icon name="spark" size={16} />
+          </span>
+          <span className="max-[900px]:hidden max-[600px]:block max-[600px]:whitespace-nowrap">Saylani AI</span>
+          <span className="absolute right-2 top-2 size-1.5 rounded-full bg-[#d4a63b] max-[900px]:hidden" />
+        </Link>
+        {canManageAdmins && (
+          <Link
+            href="/dashboard/admins"
+            aria-label="City Admin Management"
+            aria-current={
+              pathname.startsWith("/dashboard/admins") ? "page" : undefined
+            }
+            title="City Admin Management"
+            className={`group relative flex min-h-[46px] items-center gap-3 rounded-[10px] px-3 text-[14px] font-semibold transition duration-200 hover:bg-[#f4f8f2] hover:text-[#276431] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#61bb46] max-[900px]:justify-center max-[900px]:px-0 max-[600px]:w-[70px] max-[600px]:min-w-[70px] max-[600px]:shrink-0 max-[600px]:min-h-[58px] max-[600px]:flex-col max-[600px]:gap-1 max-[600px]:px-1 max-[600px]:text-[10px] ${pathname.startsWith("/dashboard/admins") ? "bg-[#edf6e9] text-[#276431] before:absolute before:-left-4 before:h-7 before:w-[3px] before:rounded-r before:bg-[#61bb46] max-[900px]:before:-left-[9px] max-[600px]:before:-top-1 max-[600px]:before:left-1/2 max-[600px]:before:h-[3px] max-[600px]:before:w-6 max-[600px]:before:-translate-x-1/2" : "text-[#627165]"}`}
+          >
+            <Icon name="users" size={19} />
+            <span className="max-[900px]:hidden max-[600px]:block max-[600px]:whitespace-nowrap">
+              City Admins
+            </span>
+          </Link>
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
         )}
       </nav>
       <div className="mt-auto w-full shrink-0 max-[600px]:hidden">

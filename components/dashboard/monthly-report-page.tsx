@@ -49,21 +49,37 @@ async function MonthlyReportContent({searchParams,view='overview'}: ReportPagePr
     ? await getCollectionExplorerPage({city:data.cityId||undefined,page:1})
     : null;
   const base = session.role==='admin'?'/dashboard/admin':session.role==='city_manager'?'/dashboard/manager':'/dashboard';
+<<<<<<< HEAD
   const cityName = scope.network ? options.cities.find(city=>city.city_id===data.cityId)?.city_name || 'All cities' : options.cities[0]?.city_name || 'Assigned city';
   const expenseTrend=buildExpenseTrend(data.monthly,data.year);
   const inventoryHref=`${base}/inventory?${new URLSearchParams({year:data.year,city:data.cityId||'all',channel:data.channel,...(data.latestMonth?{month:data.latestMonth}:{})})}`;
   const period = data.monthly.length ? `${data.monthly[0].month} to ${data.monthly.at(-1)!.month}` : 'No reports in this selection';
   const noData = view==='expenses' ? !data.expenses.length : view==='coverage' ? !data.latestBoxes.length && !data.staff.length : !data.collections.length && !data.monthly.some(month=>month.month===data.activeMonth) && !(view==='collections'&&Boolean(liveCollections?.totalRecords));
+=======
+  const cityName = scope.network ? options.cities.find(city=>city.city_id===data.cityId)?.city_name || 'All reporting cities' : options.cities[0]?.city_name || 'Assigned city';
+  const expenseTrend=buildExpenseTrend(data.monthly,data.year);
+  const inventoryHref=`${base}/inventory?${new URLSearchParams({year:data.year,city:data.cityId||'all',channel:data.channel,...(data.latestMonth?{month:data.latestMonth}:{})})}`;
+  const period = data.monthly.length ? `${data.monthly[0].month} to ${data.monthly.at(-1)!.month}` : 'No reports in this selection';
+  const noData = view==='expenses' ? !data.expenses.length : view==='coverage' ? !data.latestBoxes.length && !data.staff.length : !data.collections.length && !(view==='collections'&&Boolean(liveCollections?.totalRecords));
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   const amountLabel = (rows: typeof data.collections,total: number) => rows.some(row=>row.amount_pkr!==null) ? formatPKR(total) : 'Not reported';
   const publicRows = data.collections.filter(row=>row.channel==='public');
   const branchRows = data.collections.filter(row=>row.channel==='branch');
   const demoRows = data.collections.filter(row=>row.channel==='demo');
+<<<<<<< HEAD
   const tableRows = data.collections.map(row=>({...row,
     channel:row.source_sheet==='rider_verified_live'?'Verified Rider':row.channel==='public'?'Public':row.channel==='branch'?'Branch':'Demo sample',
     amount_state:row.source_value_state==='demo'?'Demo sample':row.source_value_state==='live_verified'?'Verified live':row.amount_pkr===null?'Not reported':'Reported'}));
   const tree = view==='coverage' ? await getNetworkTree(scope,{cityId:scope.network?null:data.cityId,month:data.latestMonth,channel:data.channel,year:data.year}) : null;
   const content=<>
     <PageHeading eyebrow={`${cityName} · ${period}`} title={titles[view]} description={isDemoAggregate?'Demo aggregates from seeded operational records · Not actual financial reports.':'Imported monthly reports plus verified live Rider collections for the current month.'} actions={view==='coverage'?<SelectedCityInventoryLink href={inventoryHref} className="rounded-xl bg-[#276431] px-4 py-3 text-sm font-semibold text-white">Open box inventory →</SelectedCityInventoryLink>:undefined}/>
+=======
+  const tableRows = data.collections.map(row=>({...row,channel:row.channel==='public'?'Public':row.channel==='branch'?'Branch':'Demo sample',
+    amount_state:row.source_value_state==='demo'?'Demo sample':row.amount_pkr===null?'Not reported':'Reported'}));
+  const tree = view==='coverage' ? await getNetworkTree(scope,{cityId:scope.network?null:data.cityId,month:data.latestMonth,channel:data.channel,year:data.year}) : null;
+  const content=<>
+    <PageHeading eyebrow={`${cityName} · ${period}`} title={titles[view]} description={isDemoAggregate?'Demo aggregates from seeded operational records · Not actual financial reports.':'Actual monthly figures supplied · Public & branch reporting.'} actions={view==='coverage'?<SelectedCityInventoryLink href={inventoryHref} className="rounded-xl bg-[#276431] px-4 py-3 text-sm font-semibold text-white">Open box inventory →</SelectedCityInventoryLink>:undefined}/>
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
     {isDemoAggregate&&<div role="note" className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold leading-6 text-amber-950">DEMO DATA — These figures are aggregates of seeded sample transactions and illustrative costs. They are not actual financial reports. Box and staff snapshots were not available and have not been estimated.</div>}
     <AutoFilterForm path={base+({overview:'',collections:'/collections',expenses:'/finance',coverage:'/boxes',analytics:'/analytics'} as const)[view]} stateKey={JSON.stringify([data.year,data.cityId,data.channel])} className="mb-6 flex flex-wrap items-end gap-3 rounded-2xl border border-[#e3ebe0] bg-white p-4">
       <label className="grid gap-1.5 text-xs font-semibold text-[#536455]">Year<select name="year" defaultValue={data.year} className={fieldClass}><option value="all">All available years</option>{options.years.map(year=><option key={year}>{year}</option>)}</select></label>
@@ -71,9 +87,14 @@ async function MonthlyReportContent({searchParams,view='overview'}: ReportPagePr
       {view!=='expenses' && <label className="grid gap-1.5 text-xs font-semibold text-[#536455]">Collection channel<select name="channel" defaultValue={data.channel} className={fieldClass}><option value="all">All channels</option>{options.channels.map(channel=><option key={channel} value={channel}>{channel==='demo'?'Demo sample':channel==='public'?'Public':'Branch'}</option>)}</select></label>}
       <p className="ml-auto text-xs leading-5 text-[#657568]">{data.source ? `${isDemoAggregate?'Demo aggregates · not a workbook':'Source workbook'} · Imported ${data.source.importedAt.slice(0,10)}` : 'No import has been recorded'}</p>
     </AutoFilterForm>
+<<<<<<< HEAD
     {view!=='expenses'&&view!=='coverage'&&data.channel!=='public'&&data.channel!=='demo'&&(data.year==='all'||data.year===data.activeYear)&&<section aria-label="Verified Rider collections this month" className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#cfe2c9] bg-[#f1f8ee] px-5 py-4"><div><h2 className="text-sm font-bold text-[#203526]">Verified Rider collections - {data.activeMonth}</h2><p className="mt-1 text-xs text-[#657568]">Starts at zero on the 1st; only verified collections from non-demo boxes count. Updates from database records.</p></div><div className="text-right"><p className="text-2xl font-extrabold text-[#276431]">{formatPKR(data.liveMonthTotal)}</p><p className="text-xs text-[#657568]">{data.liveMonthCollections} verified {data.liveMonthCollections===1?'collection':'collections'}</p></div></section>}
     <details className="mb-5 rounded-xl border border-[#dce8dc] bg-[#f5faf2] px-4 py-3 text-xs leading-6 text-[#536455]"><summary className="cursor-pointer font-semibold">Source notes{data.totals.missingAmounts+data.totals.missingExpenses>0?` · ${data.totals.missingAmounts+data.totals.missingExpenses} unreported amounts`:''}</summary><div>
       {isDemoAggregate?'Collection totals include verified seeded transactions only. Expense categories come from explicitly illustrative development records. These demo aggregates are not reconciled financial reports.':'Amounts are in PKR. Blank cells and dashes remain unreported. Current-month Branch totals use verified Rider collections from non-demo boxes and replace the workbook Branch aggregate for the active month to avoid double-counting. Box counts and public staff are monthly snapshots. Expense data covers the public operation only.'}
+=======
+    <details className="mb-5 rounded-xl border border-[#dce8dc] bg-[#f5faf2] px-4 py-3 text-xs leading-6 text-[#536455]"><summary className="cursor-pointer font-semibold">Source notes{data.totals.missingAmounts+data.totals.missingExpenses>0?` · ${data.totals.missingAmounts+data.totals.missingExpenses} unreported amounts`:''}</summary><div>
+      {isDemoAggregate?'Collection totals include verified seeded transactions only. Expense categories come from explicitly illustrative development records. These demo aggregates are not reconciled financial reports.':'Amounts are in PKR. Blank cells and dashes remain unreported, and are excluded from amount totals. Box counts and public staff are monthly snapshots. Expense data covers the public operation only.'}
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
       {data.totals.missingAmounts+data.totals.missingExpenses>0 && <span className="block font-semibold">Selected reports: {data.totals.missingAmounts} collection amounts and {data.totals.missingExpenses} expense amounts are not reported. Totals show available amounts.</span>}
     </div></details>
     {noData && view!=='coverage' && !tree?.some(city=>city.registeredBoxes>0) ? <section className="rounded-2xl border border-[#e3ebe0] bg-white p-8 text-center"><h2 className="text-lg font-bold">No source reports for this selection</h2><p className="mt-2 text-sm text-[#657568]">Choose another year or city. No figures have been estimated.</p></section> : <>
@@ -107,7 +128,11 @@ async function MonthlyReportContent({searchParams,view='overview'}: ReportPagePr
       {competition && <CollectionCompetition data={competition} role={session.role as 'super_admin'|'admin'|'city_manager'}/>}
       {view==='analytics' && <ReportAnalytics data={data}/>}
       {view!=='coverage' && view!=='analytics' && <div className="mb-6 grid items-start gap-5 xl:grid-cols-2">
+<<<<<<< HEAD
         <ChartPanel title={view==='expenses'?expenseTrend.title:'Monthly collections'} description={view==='expenses'?expenseTrend.description:`${period} - current Branch month reflects verified, non-demo Rider collections.`}>
+=======
+        <ChartPanel title={view==='expenses'?expenseTrend.title:'Reported collections by month'} description={view==='expenses'?expenseTrend.description:period}>
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
           {view==='expenses'?<BreakdownBarChart data={expenseTrend.data} valueFormat="currency" height={260} periodAxis/>:<CollectionTrendChart data={data.monthly} height={280} seriesLabel="Reported collections"/>}
         </ChartPanel>
         <ChartPanel title={view==='expenses'?'Public expenses by category':'Reported collections by city'} description={view==='expenses'?'Available amounts for the selected reporting period.':`${data.byCity.length} cities · scroll to compare all reported amounts.`}>{view==='expenses'?<BreakdownBarChart data={data.categories} valueFormat="currency" horizontal height={Math.max(260,Math.min(480,data.categories.length*40))}/>:<CityCollectionBars data={data.byCity} height={280}/>}</ChartPanel>
@@ -121,7 +146,11 @@ async function MonthlyReportContent({searchParams,view='overview'}: ReportPagePr
         <div className="mb-6"><RecordExplorer title={`Box counts · ${data.latestMonth || 'No snapshot'}`} description="Latest selected-month counts. These are aggregate counts, not individual registered boxes." records={data.latestBoxes} columns={[{key:'report_id',label:'Report ID'},{key:'city_name',label:'City'},{key:'channel',label:'Channel'},{key:'month',label:'Month'},{key:'box_count',label:'Boxes'}]} statusKey="channel" cities={options.cities} initialSortKey="month"/></div>
         <RecordExplorer title="Public staff history" description="Monthly headcounts supplied in Public_Staff; no employee identities are implied." records={data.staff} columns={[{key:'report_id',label:'Report ID'},{key:'month',label:'Month'},{key:'city_name',label:'City'},{key:'staff_count',label:'Staff'}]} cities={options.cities} initialSortKey="month"/>
       </> : <>
+<<<<<<< HEAD
         <RecordExplorer title={isDemoAggregate?'Verified demo collection aggregates':'Monthly collection records'} description={isDemoAggregate?'Aggregated from verified seeded records. Reporting channel and monthly box snapshots were not available.' : 'Imported source rows and current-month verified Rider totals are labeled separately; demo boxes are excluded from live totals.'} records={tableRows} columns={[{key:'report_id',label:'Report ID'},{key:'month',label:'Month'},{key:'city_name',label:'City'},{key:'channel',label:'Channel'},{key:'box_count',label:'Boxes'},{key:'amount_pkr',label:'Amount'},{key:'amount_state',label:'Amount status'}]} statusKey="channel" cities={options.cities} initialSortKey="month"/>
+=======
+        <RecordExplorer title={isDemoAggregate?'Verified demo collection aggregates':'Monthly collection reports'} description={isDemoAggregate?'Aggregated from verified seeded records. Reporting channel and monthly box snapshots were not available.' : 'One city, month and channel per row. Expand to see source sheet and row.'} records={tableRows} columns={[{key:'report_id',label:'Report ID'},{key:'month',label:'Month'},{key:'city_name',label:'City'},{key:'channel',label:'Channel'},{key:'box_count',label:'Boxes'},{key:'amount_pkr',label:'Amount'},{key:'amount_state',label:'Amount status'}]} statusKey="channel" cities={options.cities} initialSortKey="month"/>
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
         {view==='collections'&&liveCollections&&<div className="mt-6"><RecordExplorer title="Rider cash submissions" description="Select Verify on a collection to confirm its amount or flag it for review." records={liveCollections.records} totalRecords={liveCollections.totalRecords} columns={[{key:'collection_id',label:'Collection'},{key:'collection_date',label:'Date'},{key:'rider_name',label:'Rider'},{key:'box_id',label:'Box'},{key:'collection_amount_pkr',label:'Collected (PKR)'},{key:'collection_status',label:'Verification status'}]} statusKey="collection_status" dateKey="collection_date" cities={options.cities} initialSortKey="collection_date" allowCollectionReview={session.role==='admin'||session.role==='city_manager'}/></div>}
       </>}
       </details>

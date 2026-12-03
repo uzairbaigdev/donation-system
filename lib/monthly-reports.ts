@@ -1,5 +1,9 @@
 import 'server-only';
 
+<<<<<<< HEAD
+=======
+import { cacheLife, cacheTag } from 'next/cache';
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 import { getDatabasePool } from '@/lib/db';
 import type { DataRecord } from '@/lib/dashboard-types';
 
@@ -11,6 +15,7 @@ export async function getMonthlyReportOptions(scope: MonthlyReportScope) {
   const pool = getDatabasePool();
   const [cities, years, channels] = await Promise.all([
     pool.query<{ city_id: string; city_name: string; province: string }>(`
+<<<<<<< HEAD
       SELECT app.city_id,app.city_name,app.province
       FROM cities app WHERE $1::boolean OR app.city_id=$2
       ORDER BY app.city_name`,[scope.network, scope.cityId]),
@@ -22,11 +27,29 @@ export async function getMonthlyReportOptions(scope: MonthlyReportScope) {
     ) years ORDER BY year DESC`,[scope.network, scope.cityId]),
     pool.query<{ channel: string }>(`SELECT collection_channel AS channel FROM monthly_collection_reports
       UNION SELECT 'branch' ORDER BY channel`),
+=======
+      SELECT DISTINCT app.city_id,app.city_name,app.province
+      FROM reporting_cities city JOIN cities app ON app.city_id=city.operational_city_id
+      WHERE ($1::boolean OR app.city_id=$2) AND EXISTS (
+        SELECT 1 FROM monthly_collection_reports r WHERE r.city_id=city.city_id)
+      ORDER BY app.city_name`,[scope.network, scope.cityId]),
+    pool.query<{ year: string }>(`SELECT DISTINCT EXTRACT(YEAR FROM r.report_month)::int::text AS year
+      FROM monthly_collection_reports r JOIN reporting_cities city USING(city_id)
+      WHERE ($1::boolean OR city.operational_city_id=$2) ORDER BY year DESC`,[scope.network, scope.cityId]),
+    pool.query<{ channel: string }>(`SELECT DISTINCT collection_channel AS channel
+      FROM monthly_collection_reports ORDER BY channel`),
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   ]);
   return { cities: cities.rows, years: years.rows.map(row=>row.year), channels: channels.rows.map(row=>row.channel) };
 }
 
 export async function getMonthlyReports(filters: MonthlyReportFilters, scope: MonthlyReportScope) {
+<<<<<<< HEAD
+=======
+  'use cache';
+  cacheLife({ stale: 5, revalidate: 10, expire: 60 });
+  cacheTag('dashboard-db-records');
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   const year = filters.year && /^20\d{2}$/.test(filters.year) ? filters.year : 'all';
   const channel = ['public','branch','demo'].includes(filters.channel || '') ? filters.channel! : 'all';
   const cityId = scope.network ? filters.city || 'all' : scope.cityId;
@@ -35,7 +58,11 @@ export async function getMonthlyReports(filters: MonthlyReportFilters, scope: Mo
   const where = `($1='all' OR EXTRACT(YEAR FROM r.report_month)::text=$1)
     AND (($3::boolean AND $2='all') OR city.operational_city_id=$2)`;
   const pool = getDatabasePool();
+<<<<<<< HEAD
   const [collections, expenses, staff, source, liveCollections, currentPeriod] = await Promise.all([
+=======
+  const [collections, expenses, staff, source] = await Promise.all([
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
     pool.query(`SELECT r.report_id::text,TO_CHAR(r.report_month,'YYYY-MM') AS month,
       app.city_id,app.city_name,r.collection_channel AS channel,r.box_count,
       r.amount_pkr::text AS amount_pkr,r.target_pkr::text AS target_pkr,
@@ -57,6 +84,7 @@ export async function getMonthlyReports(filters: MonthlyReportFilters, scope: Mo
       WHERE ${where} ORDER BY r.report_month DESC,app.city_name`,params.slice(0,3)),
     pool.query<{ source_file_name: string; imported_at: Date; reconciliation: unknown }>(
       'SELECT source_file_name,imported_at,reconciliation FROM report_import_batches WHERE $1::boolean OR target_city_id=$2 OR target_city_id IS NULL ORDER BY batch_id DESC LIMIT 1',[scope.network,scope.cityId]),
+<<<<<<< HEAD
     pool.query<{ city_id: string; city_name: string; month: string; amount_pkr: string; collection_count: number }>(`
       WITH period AS (
         SELECT DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi')::date AS month_start,
@@ -81,10 +109,13 @@ export async function getMonthlyReports(filters: MonthlyReportFilters, scope: Mo
     pool.query<{ month: string; year: string }>(`SELECT
       TO_CHAR(DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi'), 'YYYY-MM') AS month,
       EXTRACT(YEAR FROM CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi')::int::text AS year`),
+=======
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   ]);
   const normalize = (rows: Record<string, unknown>[]): DataRecord[] => rows.map(row=>Object.fromEntries(
     Object.entries(row).map(([key,value])=>[key,key.endsWith('_pkr') && value!==null ? Number(value) : value])
   )) as DataRecord[];
+<<<<<<< HEAD
   const importedCollectionRows = normalize(collections.rows);
   const activeMonth = currentPeriod.rows[0]?.month ?? '';
   const activeYear = currentPeriod.rows[0]?.year ?? '';
@@ -108,10 +139,14 @@ export async function getMonthlyReports(filters: MonthlyReportFilters, scope: Mo
     collection_count: Number(row.collection_count),
   }));
   const collectionRows = [...currentImportedRows, ...liveRows];
+=======
+  const collectionRows = normalize(collections.rows);
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   const expenseRows = normalize(expenses.rows);
   const staffRows = normalize(staff.rows);
   const sum = (rows: DataRecord[],key: string) => rows.reduce((total,row)=>total+Number(row[key] ?? 0),0);
   const reportedSum = (rows: DataRecord[],key: string) => rows.some(row=>row[key]!==null && row[key]!==undefined) ? sum(rows,key) : null;
+<<<<<<< HEAD
   const latestMonth = importedCollectionRows[0]?.month ? String(importedCollectionRows[0].month) : null;
   const latestBoxes = importedCollectionRows.filter(row=>row.month===latestMonth);
   const latestStaffMonth = staffRows[0]?.month ? String(staffRows[0].month) : null;
@@ -122,6 +157,16 @@ export async function getMonthlyReports(filters: MonthlyReportFilters, scope: Mo
   const monthly = months.map(month=>{
     const matching = collectionRows.filter(row=>row.month===month);
     return { month, label: month, collections: month === activeMonth && !matching.length ? 0 : reportedSum(matching,'amount_pkr'),
+=======
+  const latestMonth = collectionRows[0]?.month ? String(collectionRows[0].month) : null;
+  const latestBoxes = collectionRows.filter(row=>row.month===latestMonth);
+  const latestStaffMonth = staffRows[0]?.month ? String(staffRows[0].month) : null;
+  const latestStaff = staffRows.filter(row=>row.month===latestStaffMonth);
+  const months = [...new Set([...collectionRows,...expenseRows].map(row=>String(row.month)))].sort();
+  const monthly = months.map(month=>{
+    const matching = collectionRows.filter(row=>row.month===month);
+    return { month, label: month, collections: reportedSum(matching,'amount_pkr'),
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
       public: sum(matching.filter(row=>row.channel==='public'),'amount_pkr'),
       branch: sum(matching.filter(row=>row.channel==='branch'),'amount_pkr'),
       demo: sum(matching.filter(row=>row.channel==='demo'),'amount_pkr'),
@@ -130,11 +175,16 @@ export async function getMonthlyReports(filters: MonthlyReportFilters, scope: Mo
   const cityNames = [...new Set(collectionRows.map(row=>String(row.city_name)))];
   const byCity = cityNames.map(name=>({name,value:reportedSum(collectionRows.filter(row=>row.city_name===name),'amount_pkr')})).sort((a,b)=>(b.value??0)-(a.value??0));
   const categories = [...new Set(expenseRows.map(row=>String(row.expense_category)))].map(name=>({name,value:sum(expenseRows.filter(row=>row.expense_category===name),'amount_pkr')}));
+<<<<<<< HEAD
   const liveMonthTotal = sum(liveRows, 'amount_pkr');
   const liveMonthCollections = liveRows.reduce((total,row)=>total+Number(row.collection_count ?? 0),0);
   return { year,channel,cityId,collections: collectionRows,expenses: expenseRows,staff: staffRows,
     latestMonth,latestBoxes,latestStaffMonth,latestStaff,monthly,byCity,categories,
     activeMonth,activeYear,liveMonthTotal,liveMonthCollections,
+=======
+  return { year,channel,cityId,collections: collectionRows,expenses: expenseRows,staff: staffRows,
+    latestMonth,latestBoxes,latestStaffMonth,latestStaff,monthly,byCity,categories,
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
     source: source.rows[0] ? {name:source.rows[0].source_file_name,importedAt:source.rows[0].imported_at.toISOString()} : null,
     totals: { collection: sum(collectionRows,'amount_pkr'),public:sum(collectionRows.filter(row=>row.channel==='public'),'amount_pkr'),
       branch:sum(collectionRows.filter(row=>row.channel==='branch'),'amount_pkr'),demo:sum(collectionRows.filter(row=>row.channel==='demo'),'amount_pkr'),expenses:sum(expenseRows,'amount_pkr'),

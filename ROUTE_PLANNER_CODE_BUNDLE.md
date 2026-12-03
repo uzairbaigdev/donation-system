@@ -58,7 +58,11 @@ const field = "h-11 w-full rounded-xl border border-[#dce8dc] bg-white px-3 text
 const taskTypes = ["Scheduled Collection", "Box Verification", "Follow-up Visit"] as const;
 
 function buildDemoBranches(area: InquiryRouteArea, anchors: InquiryRouteDemoAnchor[]): DemoRouteBranch[] {
+<<<<<<< HEAD
   const demoRider = { rider_id: "DEMO-RIDER", rider_name: "Demo Rider" };
+=======
+  const demoRider = { rider_id: "DEMO-RIDER", rider_name: "Demo Rider", officer_type: "collection_officer" };
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   return Array.from({ length: 3 }, (_, branchIndex) => {
     const branch = { branch_id: `DMB-${String(branchIndex + 1).padStart(2, "0")}`, branch_name: `Demo Branch ${branchIndex + 1} · ${area.area_name}` };
     const boxes = anchors.length ? Array.from({ length: 12 }, (_, boxIndex): InquiryRouteBox => {
@@ -283,7 +287,11 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
         <label className="grid gap-1.5 text-sm font-semibold text-[#344639]">Assigned Rider
           <select value={riderId} onChange={event => { setRiderId(event.target.value); setRouteShown(false); }} required disabled={!branchId || loading || !eligibleRiders.length} className={field}>
             <option value="">{branchId ? "Choose a Rider assigned to this branch" : "Choose a branch first"}</option>
+<<<<<<< HEAD
             {eligibleRiders.map(rider => <option key={rider.rider_id} value={rider.rider_id}>{rider.rider_name}{isDemoBranch ? " · Demo only" : ""}</option>)}
+=======
+            {eligibleRiders.map(rider => <option key={rider.rider_id} value={rider.rider_id}>{rider.rider_name} · {rider.officer_type.replaceAll("_", " ")}{isDemoBranch ? " · Demo only" : ""}</option>)}
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
           </select>
         </label>
         {!isDemoBranch && <>
@@ -672,7 +680,11 @@ import { findPakistanCityDemoLocation } from "@/lib/pakistan-city-demo-locations
 
 export type InquiryRouteArea = { area_id: string; area_name: string; city_name?: string };
 export type InquiryRouteBranch = { branch_id: string; branch_name: string };
+<<<<<<< HEAD
 export type InquiryRouteRider = { rider_id: string; rider_name: string };
+=======
+export type InquiryRouteRider = { rider_id: string; rider_name: string; officer_type: string };
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 export type InquiryRouteBox = {
   box_id: string;
   area_id: string;
@@ -790,7 +802,11 @@ export async function getInquiryRouteOptions(teamId: string, cityId: string, are
 
   const [ridersResult, boxesResult] = await Promise.all([
     pool.query<InquiryRouteRider>(`
+<<<<<<< HEAD
       SELECT DISTINCT rider.rider_id, account.full_name AS rider_name
+=======
+      SELECT DISTINCT rider.rider_id, account.full_name AS rider_name, rider.officer_type
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
       FROM branches branch
       JOIN team_members account ON account.city_id = branch.city_id
         AND account.account_status = 'active' AND account.deleted_at IS NULL

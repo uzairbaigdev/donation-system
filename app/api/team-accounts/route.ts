@@ -78,7 +78,11 @@ async function handlePOST(request: Request) {
     return Response.json({ error: "Enter the account details." }, { status: 400 });
   }
   const body = input as Record<string, unknown>;
+<<<<<<< HEAD
   const { name, email, phone, password, role, cityId: requestedCity, accountStatus, employmentStatus } = body;
+=======
+  const { name, email, phone, password, role, officerType, cityId: requestedCity, accountStatus, employmentStatus } = body;
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   if (typeof name !== "string" || typeof email !== "string" || typeof phone !== "string" || typeof password !== "string" || typeof role !== "string") {
     return Response.json({ error: "Enter the name, phone, email, password, and role." }, { status: 400 });
   }
@@ -143,6 +147,12 @@ async function handlePOST(request: Request) {
     assignedBranchNames = branchIds.map(id => branchResult.rows.find(branch => branch.branch_id === id)!.branch_name);
     if (assignedBranchNames.some(name => name.length > 120)) return Response.json({ error: "A selected branch name is too long to save." }, { status: 400 });
   }
+<<<<<<< HEAD
+=======
+  if (isFieldOfficer && officerType !== "collection_officer" && officerType !== "installation_officer") {
+    return Response.json({ error: "Choose a valid Rider type." }, { status: 400 });
+  }
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   const zone = "Citywide";
   if (isFieldOfficer && !["Active", "Inactive"].includes(String(employmentStatus))) {
     return Response.json({ error: "Choose Active or Inactive employment status for this Rider." }, { status: 400 });
@@ -191,6 +201,10 @@ async function handlePOST(request: Request) {
       accountStatus: accountStatus as "active" | "inactive" | "suspended",
       assignedZone: isFieldOfficer ? zone : undefined,
       employmentStatus: isFieldOfficer ? employmentStatus as "Active" | "Inactive" : undefined,
+<<<<<<< HEAD
+=======
+      officerType: isFieldOfficer ? officerType as "collection_officer" | "installation_officer" : undefined,
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
       assignedAreaIds: allowsAreaAssignment ? assignedAreaIds : undefined,
       assignedAreaSlugs: isInquiryOfficer ? assignedAreaSlugs : undefined,
       branchIds,

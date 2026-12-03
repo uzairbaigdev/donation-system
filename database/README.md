@@ -1,5 +1,6 @@
 # Donation Manager database guide
 
+<<<<<<< HEAD
 ## Landing page illustration data
 
 Run `npm run migrate:landing-demo-data` for existing databases. It creates or
@@ -17,6 +18,8 @@ demo-only metrics with verified real partner totals. The demo rows are
 separate from partners, boxes, and collections and must never be used for
 operational reporting.
 
+=======
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 ## Enforced Rider state transitions
 
 Existing databases run `npm run migrate:rider-workflow-guards` after the workflow
@@ -71,8 +74,13 @@ production.
 ## What each table is for
 
 Field officers sign in with the existing `rider` permission role and have a
+<<<<<<< HEAD
 single Rider identity, with no collection or installation subtypes. Riders are
 city-scoped and can receive work from any area or branch in that city.
+=======
+stored officer type of `collection_officer` or `installation_officer`. Riders
+are city-scoped and can receive work from any area or branch in that city.
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 `rider_area_assignments` remains in the schema for compatibility but is not used
 to scope current Rider access. Inquiry Officers use the `inquiry_officer` role
 and their City Admin controlled area links are stored in
@@ -156,21 +164,34 @@ Run these files in order against a development database:
 6. `migrate_app_admins.sql` (only when moving legacy accounts; safely does nothing if `app_admins` is absent)
 7. `migrate_team_account_deletion.sql` (required on an existing database before using account deletion)
 8. `migrate_activity_audit_log.sql` (required for rider task updates, collection submission, and collection review)
+<<<<<<< HEAD
 9. `migrate_inquiry_officer_areas.sql` (required for managed areas and Inquiry Officer assignments)
 10. `migrate_rider_single_type.sql` (required on existing databases to remove the obsolete Rider subtype column)
 11. `migrate_multi_branch_team_assignments.sql` (required for assigning Riders and Branch Admins to multiple branches)
 12. `migrate_area_branch_assignments.sql` (required for multiple branches to be linked to managed areas and Inquiry Officer branch creation)
 13. `migrate_inquiry_route_planner.sql` (required to assign ordered map routes to Inquiry Officers and link route stops to Rider tasks)
 14. `migrate_branch_operational_costs.sql` (required for the Super Admin branch cost and net contribution comparison)
+=======
+9. `migrate_inquiry_officer_areas.sql` (required for managed areas, Inquiry Officer assignments, and Collection/Installation Officer area assignments)
+10. `migrate_multi_branch_team_assignments.sql` (required for assigning Riders and Branch Admins to multiple branches)
+11. `migrate_area_branch_assignments.sql` (required for multiple branches to be linked to managed areas and Inquiry Officer branch creation)
+12. `migrate_inquiry_route_planner.sql` (required to assign ordered map routes to Inquiry Officers and link route stops to Rider tasks)
+13. `migrate_branch_operational_costs.sql` (required for the Super Admin branch cost and net contribution comparison)
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 
 The current fresh schema already includes the account-deletion and activity-audit
 columns/tables. The two migrations remain repeatable for older installations.
 Fresh installs include the managed-area and officer-area assignment tables in
 `schema.sql`; existing installations should apply `migrate_inquiry_officer_areas.sql`
 before deploying the updated team-account screens (`npm run migrate:inquiry-areas`). Existing Riders are retained
+<<<<<<< HEAD
 as Riders; City Admins can assign multiple active areas to Inquiry Officers from Team Accounts.
 Existing installations should apply `migrate_rider_single_type.sql` before deploying
 the single Rider role (`npm run migrate:rider-single-type`).
+=======
+as Collection Officers by default; City Admins can change their assignment type
+and assign multiple active areas from Team Accounts.
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 Existing installations should also apply `migrate_multi_branch_team_assignments.sql`
 before deploying multi-branch Rider and Branch Admin account creation
 (`npm run migrate:multi-branch-team-assignments`).

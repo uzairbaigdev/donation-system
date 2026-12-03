@@ -47,7 +47,11 @@ export default function Sidebar({
       <Link
         href="/dashboard"
         className="mb-8 flex items-center gap-2.5 px-2.5 max-[900px]:px-0 max-[600px]:hidden"
+<<<<<<< HEAD
         aria-label="Donation Manager overview"
+=======
+        aria-label="Saylani Donation Manager overview"
+>>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
       >
         <span className="grid size-10 place-items-center rounded-xl bg-[#276431] font-serif text-2xl text-white">
           س
