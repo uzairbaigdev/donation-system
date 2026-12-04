@@ -17,18 +17,17 @@ export type ChatThread = {
   updatedAt: string;
 };
 
-export async function ensureAssistantProfile(session: UserSession) {
-  await getDatabasePool().query(
-    `INSERT INTO assistant_profiles (team_id, display_name, email)
-     VALUES ($1, $2, $3)
-     ON CONFLICT (team_id) DO UPDATE
-     SET display_name = EXCLUDED.display_name, email = EXCLUDED.email`,
-    [session.userId, session.name, session.email],
-  );
-}
-
 export async function ensureChatThread(session: UserSession, requestedId?: string, title?: string) {
-  await ensureAssistantProfile(session);
+  const existing = await getDatabasePool().query<{ thread_id: string; title: string }>(
+    `SELECT thread_id, title
+     FROM chat_threads
+     WHERE team_id = $1
+     ORDER BY updated_at DESC
+     LIMIT 1`,
+    [session.userId],
+  );
+  if (existing.rows[0]) return existing.rows[0];
+
   const threadId = requestedId?.trim() || `thread-${randomUUID()}`;
   const result = await getDatabasePool().query<{ thread_id: string; title: string }>(
     `INSERT INTO chat_threads (thread_id, team_id, title)
@@ -44,7 +43,6 @@ export async function ensureChatThread(session: UserSession, requestedId?: strin
 }
 
 export async function listChatThreads(session: UserSession): Promise<ChatThread[]> {
-  await ensureAssistantProfile(session);
   const result = await getDatabasePool().query<{
     thread_id: string; title: string; created_at: Date; updated_at: Date;
   }>(
@@ -52,7 +50,7 @@ export async function listChatThreads(session: UserSession): Promise<ChatThread[
      FROM chat_threads
      WHERE team_id = $1
      ORDER BY updated_at DESC
-     LIMIT 50`,
+     LIMIT 1`,
     [session.userId],
   );
   return result.rows.map((row) => ({
