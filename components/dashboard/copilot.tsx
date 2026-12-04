@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useChat } from "@ai-sdk/react";
@@ -96,19 +96,67 @@ function MessageContent({ message }: { message: UIMessage }) {
   return <>{message.parts.filter((part) => part.type === "text").map((part, index) => <div key={index} className="space-y-3 leading-6 [&_a]:font-semibold [&_a]:text-[var(--primary)] [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-[var(--accent)] [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-[var(--surface)] [&_code]:px-1 [&_code]:py-0.5 [&_h1]:text-lg [&_h1]:font-bold [&_h2]:text-base [&_h2]:font-bold [&_h3]:font-bold [&_li]:ml-5 [&_li]:list-disc [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:whitespace-pre-wrap [&_strong]:font-medium [&_table]:w-full [&_td]:border [&_td]:border-[var(--border)] [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-[var(--border)] [&_th]:bg-[var(--surface)] [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_ul]:pl-4">{"text" in part ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{part.text}</ReactMarkdown> : null}</div>)}{visibleOutputs.map((output, index) => <OutputVisual key={index} output={output} />)}</>;
 }
 
-function Conversation({ threadId, initialMessages, onSaved, compact = false, standalone = false }: { threadId: string; initialMessages: UIMessage[]; onSaved: () => void; compact?: boolean; standalone?: boolean }) {
-  const { messages, sendMessage, status, stop } = useChat({
+function Conversation({ threadId, initialMessages, historyLoading = false, historyHasMore = false, onSaved, compact = false, standalone = false }: { threadId: string; initialMessages: UIMessage[]; historyLoading?: boolean; historyHasMore?: boolean; onSaved: () => void; compact?: boolean; standalone?: boolean }) {
+  const { messages, sendMessage, status, stop, setMessages } = useChat({
     id: threadId,
     messages: initialMessages,
-    transport: new DefaultChatTransport({ api: "/api/chat", body: { threadId } }),
+    transport: new DefaultChatTransport({
+      api: "/api/chat",
+      body: { threadId },
+      prepareSendMessagesRequest: (options: { messages: UIMessage[]; body: Record<string, unknown> | undefined }) => ({
+        body: { ...options.body, messages: options.messages.slice(-1) },
+      }),
+    }),
     onFinish: onSaved,
   });
   const [input, setInput] = useState("");
+  const [hasMore, setHasMore] = useState(historyHasMore);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const loadingOlderRef = useRef(false);
+  const stickToBottomRef = useRef(true);
   const busy = status === "submitted" || status === "streaming";
+  useLayoutEffect(() => {
+    if (!historyLoading && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  }, [historyLoading, threadId]);
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (element && stickToBottomRef.current) element.scrollTop = element.scrollHeight;
+  }, [messages]);
+  const loadOlderMessages = async () => {
+    const firstMessage = messages[0];
+    const element = scrollRef.current;
+    if (!hasMore || !firstMessage || !element || loadingOlderRef.current) return;
+    loadingOlderRef.current = true;
+    const previousHeight = element.scrollHeight;
+    const previousTop = element.scrollTop;
+    stickToBottomRef.current = false;
+    try {
+      const response = await fetch(`/api/chat?threadId=${encodeURIComponent(threadId)}&before=${encodeURIComponent(firstMessage.id)}`, { cache: "no-store" });
+      if (!response.ok) {
+        loadingOlderRef.current = false;
+        return;
+      }
+      const page = await response.json() as { messages?: UIMessage[]; hasMore?: boolean };
+      if (!page.messages?.length) {
+        setHasMore(false);
+        loadingOlderRef.current = false;
+        return;
+      }
+      setMessages((current) => [...page.messages!, ...current]);
+      setHasMore(Boolean(page.hasMore));
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = previousTop + scrollRef.current.scrollHeight - previousHeight;
+        loadingOlderRef.current = false;
+      }));
+    } catch {
+      loadingOlderRef.current = false;
+    }
+  };
   const sendCurrentMessage = () => {
-    if (!input.trim() || busy) return;
+    if (!input.trim() || busy || historyLoading) return;
     const text = input.trim();
     setInput("");
+    stickToBottomRef.current = true;
     void sendMessage({ text });
   };
   const submit = (event: React.FormEvent) => {
@@ -122,14 +170,14 @@ function Conversation({ threadId, initialMessages, onSaved, compact = false, sta
     }
   };
   return <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--background)]">
-    <div className={`${messages.length > 0 ? "overflow-y-auto" : "overflow-hidden"} min-h-0 min-w-0 flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8`}>
-      {messages.length === 0 ? <div className="mx-auto flex min-h-full max-w-5xl flex-col items-center justify-center pb-8 text-center">
+    <div ref={scrollRef} onScroll={(event) => { const element = event.currentTarget; stickToBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 100; if (element.scrollTop < 64) void loadOlderMessages(); }} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 pb-24 sm:px-6 lg:px-8">
+      {historyLoading ? <div className="mx-auto flex min-h-full max-w-5xl flex-col items-center justify-center pb-8 text-center"><div className="size-7 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--primary)]" /><p className="mt-3 text-sm text-[var(--muted-foreground)]">Loading your conversation…</p></div> : messages.length === 0 ? <div className="mx-auto flex min-h-full max-w-5xl flex-col items-center justify-center pb-8 text-center">
         <div className="mb-6 grid size-16 place-items-center rounded-[22px] border border-[#dcebd8] bg-[var(--surface)] text-3xl font-bold text-[var(--primary)] shadow-[0_12px_30px_rgba(39,100,49,.08)]">▥</div>
         <h1 className={`${compact ? "text-2xl" : "text-3xl sm:text-5xl"} max-w-3xl font-semibold tracking-[-.04em] text-[var(--foreground)]`}>How can I help with your <span className="text-[var(--primary)]">Saylani data</span>?</h1>
         <p className="mt-4 max-w-2xl text-sm leading-6 text-[var(--muted-foreground)] sm:text-base">Ask questions, understand trends, compare cities, and explore the reports available to your account.</p>
       </div> : <div className="mx-auto min-w-0 max-w-6xl space-y-5">{messages.map((message) => <div key={message.id} className={`flex min-w-0 ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`min-w-0 max-w-full overflow-hidden break-words rounded-[22px] px-4 py-3.5 text-sm shadow-[0_5px_18px_rgba(25,45,33,.04)] ${message.role === "user" ? "bg-[var(--primary)] text-white" : "border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]"}`}><MessageContent message={message} /></div></div>)}{busy && <div className="flex items-center gap-2 px-1 text-xs text-[var(--muted-foreground)]"><span className="size-2 animate-pulse rounded-full bg-[var(--accent)]" /> Reading permitted records… <button type="button" onClick={stop} className="font-bold text-[var(--primary)]">Stop</button></div>}</div>}
     </div>
-    <form onSubmit={submit} className={`${standalone ? "fixed bottom-0 left-[258px] right-0 max-[1100px]:left-[220px] max-[900px]:left-[72px] max-[600px]:left-0" : "sticky bottom-0"} z-10 shrink-0 bg-[var(--background)] px-4 pb-3 pt-2 sm:px-6 lg:px-8`}><div className="mx-auto flex w-full max-w-none items-end gap-2 rounded-[22px] border border-[#c9dbcc] bg-[var(--card)] p-2 shadow-[0_12px_30px_rgba(25,45,33,.08)] focus-within:border-[var(--accent)] focus-within:ring-4 focus-within:ring-[#61bb46]/10"><button type="button" className="mb-1 grid size-9 shrink-0 place-items-center rounded-xl text-xl text-[var(--muted-foreground)] hover:bg-[var(--surface)]" aria-label="More options">＋</button><textarea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown} rows={1} placeholder="Ask about your Saylani data…" className="min-h-[44px] flex-1 resize-none bg-transparent px-2 py-2.5 text-sm text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]" /><button type="submit" disabled={busy || !input.trim()} className="mb-1 grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--primary)] text-xl text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-[#1d5127] disabled:cursor-not-allowed disabled:opacity-40" aria-label="Send question">↑</button></div></form>
+    <form onSubmit={submit} className={`${standalone ? "fixed bottom-0 left-[258px] right-0 max-[1100px]:left-[220px] max-[900px]:left-[72px] max-[600px]:left-0" : "sticky bottom-0"} z-10 shrink-0 bg-[var(--background)] px-4 pb-3 pt-2 sm:px-6 lg:px-8`}><div className="mx-auto flex w-full max-w-none items-end gap-2 rounded-[22px] border border-[#c9dbcc] bg-[var(--card)] p-2 shadow-[0_12px_30px_rgba(25,45,33,.08)] focus-within:border-[var(--accent)] focus-within:ring-4 focus-within:ring-[#61bb46]/10"><button type="button" className="mb-1 grid size-9 shrink-0 place-items-center rounded-xl text-xl text-[var(--muted-foreground)] hover:bg-[var(--surface)]" aria-label="More options">＋</button><textarea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown} rows={1} placeholder="Ask about your Saylani data…" className="min-h-[44px] flex-1 resize-none bg-transparent px-2 py-2.5 text-sm text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]" /><button type="submit" disabled={busy || historyLoading || !input.trim()} className="mb-1 grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--primary)] text-xl text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-[#1d5127] disabled:cursor-not-allowed disabled:opacity-40" aria-label="Send question">↑</button></div></form>
   </div>;
 }
 
@@ -140,6 +188,7 @@ export default function Copilot({ userRole, standalone = false }: { userRole: st
   const fullScreen = false;
   const [threadId, setThreadId] = useState(() => `thread-${crypto.randomUUID()}`);
   const [initialMessages, setInitialMessages] = useState<UIMessage[]>([]);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
   const [loaded, setLoaded] = useState(standalone);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -147,17 +196,19 @@ export default function Copilot({ userRole, standalone = false }: { userRole: st
     let active = true;
     void (async () => {
       try {
-        const threadsResponse = await fetch("/api/chat/threads", { cache: "no-store" });
-        const threadsData = threadsResponse.ok ? await threadsResponse.json() as { threads?: Array<{ id: string }> } : {};
-        const activeThreadId = threadsData.threads?.[0]?.id || `thread-${crypto.randomUUID()}`;
-        const messagesResponse = await fetch(`/api/chat?threadId=${encodeURIComponent(activeThreadId)}`, { cache: "no-store" });
-        const messagesData = messagesResponse.ok ? await messagesResponse.json() as { messages?: UIMessage[] } : {};
+        const response = await fetch("/api/chat", { cache: "no-store" });
+        if (!response.ok) throw new Error("Could not load chat history.");
+        const data = await response.json() as { threadId?: string | null; messages?: UIMessage[]; hasMore?: boolean };
         if (active) {
-          setThreadId(activeThreadId);
-          setInitialMessages(messagesData.messages ?? []);
+          if (data.threadId) setThreadId(data.threadId);
+          setInitialMessages(data.messages ?? []);
+          setHistoryHasMore(Boolean(data.hasMore));
         }
       } catch {
-        if (active) setInitialMessages([]);
+        if (active) {
+          setInitialMessages([]);
+          setHistoryHasMore(false);
+        }
       } finally {
         if (active) setReady(true);
       }
@@ -173,8 +224,8 @@ export default function Copilot({ userRole, standalone = false }: { userRole: st
   if (!open && !standalone) return <button type="button" onClick={() => { setLoaded(true); setOpen(true); }} className="fixed bottom-7 right-7 z-40 flex items-center gap-2 rounded-full border border-[#d8ead1] bg-white px-4 py-3 text-sm font-extrabold text-[#276431] shadow-[0_12px_30px_rgba(39,100,49,.18)] transition hover:-translate-y-0.5 hover:border-[#b5d9aa] hover:bg-[#f7fcf5] max-[600px]:bottom-[88px] max-[600px]:right-4"><span className="grid size-6 place-items-center rounded-full bg-[#e3f3dc] text-[#276431]">✦</span> Saylani AI</button>;
   const shell = "fixed bottom-6 right-6 z-50 h-[min(720px,calc(100vh-48px))] w-[min(460px,calc(100vw-32px))] rounded-[24px] shadow-[0_24px_70px_rgba(25,45,33,.22)] max-[600px]:inset-x-0 max-[600px]:bottom-0 max-[600px]:right-auto max-[600px]:h-[min(88dvh,720px)] max-[600px]:w-full max-[600px]:max-w-none max-[600px]:rounded-b-none max-[600px]:rounded-t-[24px]";
   if (standalone) return <div className="relative -mx-10 -mb-8 -mt-8 flex h-[calc(100dvh-128px)] max-h-[calc(100dvh-128px)] w-auto min-w-0 overflow-hidden bg-[var(--background)] text-[var(--foreground)] max-[1100px]:-mx-6 max-[600px]:-mx-4 max-[600px]:-mt-5 max-[600px]:h-[calc(100dvh-112px)] max-[600px]:max-h-[calc(100dvh-112px)]">
-    <main className="flex min-w-0 flex-1 flex-col"><header className="flex h-16 shrink-0 items-center justify-between border-b border-[var(--border)] px-5 sm:px-8"><div className="flex items-center gap-3"><div className="rounded-md border border-[var(--border)] bg-white px-1.5 py-0.5 shadow-sm"><Brand className="w-[92px]" /></div><div><p className="text-sm font-semibold tracking-tight text-[var(--foreground)]">Saylani AI</p><p className="text-[10px] text-[var(--muted-foreground)]">Your Saylani data assistant</p></div></div><div className="flex items-center gap-2">{standalone ? <span className="rounded-full bg-[var(--surface)] px-3 py-1.5 text-[11px] font-bold text-[var(--primary)]">Read-only</span> : <button type="button" onClick={() => setOpen(false)} className="rounded-lg px-3 py-2 text-lg text-[var(--muted-foreground)] hover:bg-[var(--surface)]" aria-label="Close Saylani AI">×</button>}</div></header>{!ready ? <div className="p-8 text-sm text-[var(--muted-foreground)]">Loading your conversation…</div> : <Conversation key={threadId} threadId={threadId} initialMessages={initialMessages} onSaved={() => undefined} standalone={standalone} />}</main>
+    <main className="flex min-w-0 flex-1 flex-col"><header className="flex h-16 shrink-0 items-center justify-between border-b border-[var(--border)] px-5 sm:px-8"><div className="flex items-center gap-3"><div className="rounded-md border border-[var(--border)] bg-white px-1.5 py-0.5 shadow-sm"><Brand className="w-[92px]" /></div><div><p className="text-sm font-semibold tracking-tight text-[var(--foreground)]">Saylani AI</p><p className="text-[10px] text-[var(--muted-foreground)]">Your Saylani data assistant</p></div></div><div className="flex items-center gap-2">{standalone ? <span className="rounded-full bg-[var(--surface)] px-3 py-1.5 text-[11px] font-bold text-[var(--primary)]">Read-only</span> : <button type="button" onClick={() => setOpen(false)} className="rounded-lg px-3 py-2 text-lg text-[var(--muted-foreground)] hover:bg-[var(--surface)]" aria-label="Close Saylani AI">×</button>}</div></header>{loaded && <Conversation key={`${threadId}:${ready}`} threadId={threadId} initialMessages={initialMessages} historyLoading={!ready} historyHasMore={historyHasMore} onSaved={() => undefined} standalone={standalone} />}</main>
   </div>;
-  return <div className={`${shell} flex min-h-0 flex-col overflow-hidden border border-[var(--border)] bg-[var(--card)] ${fullScreen ? "md:rounded-[24px] md:shadow-[0_24px_80px_rgba(25,45,33,.12)]" : ""}`}><header className={`relative flex min-h-[50px] items-center justify-between overflow-hidden border-b border-[var(--border)] bg-[var(--card)] px-3 py-1.5 ${fullScreen ? "md:ml-[216px] md:w-[calc(100%-216px)]" : ""}`}><div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-[var(--accent)] to-transparent opacity-60" /><div className="flex items-center gap-2"><div className="rounded-md border border-[var(--border)] bg-white px-1.5 py-0.5 shadow-sm"><Brand className="w-[82px]" /></div><div><p className="text-xs font-extrabold tracking-tight text-[var(--foreground)]">Saylani AI</p><p className="text-[8px] font-medium text-[var(--muted-foreground)]">{roleLabels[userRole] ?? userRole} · read-only</p></div></div><div className="flex items-center gap-0.5"><button type="button" onClick={() => router.push("/dashboard/insights")} title="Open Saylani AI page" className="rounded-md px-1.5 py-1 text-sm text-[var(--muted-foreground)] hover:bg-[var(--surface)]">⛶</button><button type="button" onClick={() => setOpen(false)} title="Close" className="rounded-md px-1.5 py-1 text-base leading-none text-[var(--muted-foreground)] hover:bg-[var(--surface)]">×</button></div></header><div className="flex min-h-0 flex-1"><main className="flex min-h-0 flex-1 flex-col"><div className="flex min-h-0 flex-1 flex-col">{!ready ? <div className="p-5 text-sm text-[var(--muted-foreground)]">Loading your conversation…</div> : <Conversation key={threadId} threadId={threadId} initialMessages={initialMessages} compact onSaved={() => undefined} />}</div></main></div></div>;
+  return <div className={`${shell} flex min-h-0 flex-col overflow-hidden border border-[var(--border)] bg-[var(--card)] ${fullScreen ? "md:rounded-[24px] md:shadow-[0_24px_80px_rgba(25,45,33,.12)]" : ""}`}><header className={`relative flex min-h-[50px] items-center justify-between overflow-hidden border-b border-[var(--border)] bg-[var(--card)] px-3 py-1.5 ${fullScreen ? "md:ml-[216px] md:w-[calc(100%-216px)]" : ""}`}><div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-[var(--accent)] to-transparent opacity-60" /><div className="flex items-center gap-2"><div className="rounded-md border border-[var(--border)] bg-white px-1.5 py-0.5 shadow-sm"><Brand className="w-[82px]" /></div><div><p className="text-xs font-extrabold tracking-tight text-[var(--foreground)]">Saylani AI</p><p className="text-[8px] font-medium text-[var(--muted-foreground)]">{roleLabels[userRole] ?? userRole} · read-only</p></div></div><div className="flex items-center gap-0.5"><button type="button" onClick={() => router.push("/dashboard/insights")} title="Open Saylani AI page" className="rounded-md px-1.5 py-1 text-sm text-[var(--muted-foreground)] hover:bg-[var(--surface)]">⛶</button><button type="button" onClick={() => setOpen(false)} title="Close" className="rounded-md px-1.5 py-1 text-base leading-none text-[var(--muted-foreground)] hover:bg-[var(--surface)]">×</button></div></header><div className="flex min-h-0 flex-1"><main className="flex min-h-0 flex-1 flex-col"><div className="flex min-h-0 flex-1 flex-col">{loaded && <Conversation key={`${threadId}:${ready}`} threadId={threadId} initialMessages={initialMessages} historyLoading={!ready} historyHasMore={historyHasMore} compact onSaved={() => undefined} />}</div></main></div></div>;
 }
 import { formatCompactNumber } from "@/lib/number-format";

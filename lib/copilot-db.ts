@@ -17,6 +17,14 @@ export type ChatThread = {
   updatedAt: string;
 };
 
+function toCopilotMessage(row: { message_id: string; role: "user" | "assistant"; content: string }): CopilotMessage {
+  return {
+    id: row.message_id,
+    role: row.role,
+    parts: [{ type: "text", text: row.content }],
+  };
+}
+
 export async function ensureChatThread(session: UserSession, requestedId?: string, title?: string) {
   const existing = await getDatabasePool().query<{ thread_id: string; title: string }>(
     `SELECT thread_id, title
@@ -61,22 +69,71 @@ export async function listChatThreads(session: UserSession): Promise<ChatThread[
   }));
 }
 
-export async function loadChatMessages(session: UserSession, threadId: string): Promise<CopilotMessage[]> {
+export async function loadCurrentChatPage(session: UserSession): Promise<{
+  threadId: string | null;
+  messages: CopilotMessage[];
+  hasMore: boolean;
+}> {
+  const result = await getDatabasePool().query<{
+    thread_id: string;
+    message_id: string | null;
+    role: "user" | "assistant" | null;
+    content: string | null;
+  }>(
+    `WITH active_thread AS (
+       SELECT thread_id
+       FROM chat_threads
+       WHERE team_id = $1
+       ORDER BY updated_at DESC
+       LIMIT 1
+     ), recent_messages AS (
+       SELECT message_id, thread_id, role, content, created_at
+       FROM chat_messages
+       WHERE thread_id = (SELECT thread_id FROM active_thread) AND team_id = $1
+       ORDER BY created_at DESC, message_id DESC
+       LIMIT 11
+     )
+     SELECT active_thread.thread_id, recent_messages.message_id, recent_messages.role, recent_messages.content
+     FROM active_thread
+     LEFT JOIN recent_messages ON recent_messages.thread_id = active_thread.thread_id
+     ORDER BY recent_messages.created_at ASC, recent_messages.message_id ASC`,
+    [session.userId],
+  );
+  const threadId = result.rows[0]?.thread_id ?? null;
+  const rows = result.rows.filter((row) => row.message_id !== null);
+  const hasMore = rows.length > 10;
+  const messages = (hasMore ? rows.slice(-10) : rows).map((row) => toCopilotMessage({
+    message_id: row.message_id!,
+    role: row.role!,
+    content: row.content!,
+  }));
+  return { threadId, messages, hasMore };
+}
+
+export async function loadChatMessages(
+  session: UserSession,
+  threadId: string,
+  options: { beforeMessageId?: string; limit?: number } = {},
+): Promise<{ messages: CopilotMessage[]; hasMore: boolean }> {
+  const limit = Math.max(1, Math.min(options.limit ?? 10, 10));
   const result = await getDatabasePool().query<{
     message_id: string; role: "user" | "assistant"; content: string;
   }>(
     `SELECT message_id, role, content
      FROM chat_messages
      WHERE thread_id = $1 AND team_id = $2
-     ORDER BY created_at ASC
-     LIMIT 100`,
-    [threadId, session.userId],
+       AND ($3::VARCHAR IS NULL OR (created_at, message_id) < (
+         SELECT created_at, message_id
+         FROM chat_messages
+         WHERE message_id = $3 AND thread_id = $1 AND team_id = $2
+       ))
+     ORDER BY created_at DESC, message_id DESC
+     LIMIT $4`,
+    [threadId, session.userId, options.beforeMessageId ?? null, limit + 1],
   );
-  return result.rows.map((row) => ({
-    id: row.message_id,
-    role: row.role,
-    parts: [{ type: "text", text: row.content }],
-  }));
+  const hasMore = result.rows.length > limit;
+  const messages = result.rows.slice(0, limit).reverse().map(toCopilotMessage);
+  return { messages, hasMore };
 }
 
 export async function saveChatMessage(input: {
