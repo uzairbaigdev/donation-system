@@ -30,9 +30,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-<<<<<<< HEAD
   "exclude": ["node_modules", "backend", ".next - Copy", "**/* - Copy", "**/* - Copy.*"]
-=======
-  "exclude": ["node_modules", ".next - Copy", "**/* - Copy", "**/* - Copy.*"]
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 }

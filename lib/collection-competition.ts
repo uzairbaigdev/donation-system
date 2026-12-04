@@ -44,16 +44,11 @@ export async function getCollectionCompetition(session: Pick<UserSession, "role"
         FROM cities city
         LEFT JOIN collections collection ON collection.city_id = city.city_id
           AND collection.collection_status = 'Verified'
-<<<<<<< HEAD
           AND collection.is_demo_record = FALSE
           AND EXISTS (SELECT 1 FROM donation_boxes real_box WHERE real_box.box_id = collection.box_id
             AND real_box.city_id = collection.city_id AND real_box.is_demo_record = FALSE)
           AND collection.collection_date >= DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi')::date
           AND collection.collection_date < (DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi') + INTERVAL '1 month')::date
-=======
-          AND collection.collection_date >= DATE_TRUNC('month', CURRENT_DATE)
-          AND collection.collection_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
         GROUP BY city.city_id
         ORDER BY SUM(collection.collection_amount_pkr) DESC NULLS LAST, city.city_name
       `)
@@ -69,11 +64,8 @@ export async function getCollectionCompetition(session: Pick<UserSession, "role"
     JOIN cities city ON city.city_id = branch.city_id
     LEFT JOIN branch_box_assignments branch_box ON branch_box.branch_id = branch.branch_id
       AND branch_box.city_id = branch.city_id
-<<<<<<< HEAD
       AND EXISTS (SELECT 1 FROM donation_boxes real_box WHERE real_box.box_id = branch_box.box_id
         AND real_box.city_id = branch_box.city_id AND real_box.is_demo_record = FALSE)
-=======
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
       AND ($2::text IS NULL OR EXISTS (
         SELECT 1 FROM donation_boxes scoped_box
         JOIN managed_areas scoped_area ON scoped_area.city_id = scoped_box.city_id
@@ -90,14 +82,9 @@ export async function getCollectionCompetition(session: Pick<UserSession, "role"
       ))
     LEFT JOIN collections collection ON collection.box_id = branch_box.box_id
       AND collection.city_id = branch_box.city_id AND collection.collection_status = 'Verified'
-<<<<<<< HEAD
       AND collection.is_demo_record = FALSE
       AND collection.collection_date >= DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi')::date
       AND collection.collection_date < (DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi') + INTERVAL '1 month')::date
-=======
-      AND collection.collection_date >= DATE_TRUNC('month', CURRENT_DATE)
-      AND collection.collection_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
     WHERE branch.status = 'active'
       AND ($1::text IS NULL OR branch.city_id = $1)
       AND ($2::text IS NULL OR EXISTS (
@@ -126,20 +113,12 @@ export async function getCollectionCompetition(session: Pick<UserSession, "role"
         FROM managed_areas area
         JOIN cities city ON city.city_id = area.city_id
         LEFT JOIN donation_boxes box ON box.city_id = area.city_id
-<<<<<<< HEAD
           AND LOWER(TRIM(box.area)) = LOWER(TRIM(area.area_name)) AND box.is_demo_record = FALSE
         LEFT JOIN collections collection ON collection.box_id = box.box_id
           AND collection.city_id = box.city_id AND collection.collection_status = 'Verified'
           AND collection.is_demo_record = FALSE
           AND collection.collection_date >= DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi')::date
           AND collection.collection_date < (DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi') + INTERVAL '1 month')::date
-=======
-          AND LOWER(TRIM(box.area)) = LOWER(TRIM(area.area_name))
-        LEFT JOIN collections collection ON collection.box_id = box.box_id
-          AND collection.city_id = box.city_id AND collection.collection_status = 'Verified'
-          AND collection.collection_date >= DATE_TRUNC('month', CURRENT_DATE)
-          AND collection.collection_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
         WHERE area.status = 'active'
           AND ($1::text IS NULL OR area.city_id = $1)
         GROUP BY area.area_id, city.city_name

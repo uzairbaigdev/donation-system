@@ -32,16 +32,6 @@ CREATE TABLE IF NOT EXISTS inquiry_area_assignments (
   FOREIGN KEY (area_id, city_id) REFERENCES managed_areas(area_id, city_id)
 );
 
-<<<<<<< HEAD
-=======
-ALTER TABLE riders ADD COLUMN IF NOT EXISTS officer_type VARCHAR(24) NOT NULL DEFAULT 'collection_officer';
-DO $$ BEGIN
-  ALTER TABLE riders ADD CONSTRAINT riders_officer_type_check
-    CHECK (officer_type IN ('collection_officer', 'installation_officer'));
-EXCEPTION WHEN duplicate_object THEN NULL;
-END $$;
-
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 CREATE TABLE IF NOT EXISTS rider_area_assignments (
   rider_id VARCHAR(16) NOT NULL REFERENCES riders(rider_id) ON DELETE CASCADE,
   area_id VARCHAR(20) NOT NULL REFERENCES managed_areas(area_id),

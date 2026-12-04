@@ -23,11 +23,7 @@ export default function Topbar({ userRole }: { userRole: string }) {
           DEMO DATA
         </span>
         <span className="hidden text-xs text-[#718073] sm:inline">
-<<<<<<< HEAD
           Donation Manager
-=======
-          Saylani Donation Manager
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
         </span>
         <form action="/api/auth/logout" method="post">
           <button

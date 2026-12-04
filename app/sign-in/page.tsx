@@ -5,11 +5,7 @@ import { Card } from "@/components/ui/card";
 import { SignInForm } from "./sign-in-form";
 
 export const metadata: Metadata = {
-<<<<<<< HEAD
   title: "Sign In | Donation Manager",
-=======
-  title: "Sign In | Saylani Donation Management",
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 };
 
 export default function SignInPage() {
@@ -33,11 +29,7 @@ export default function SignInPage() {
             <Brand className="w-36" />
             <p className="flex items-center gap-2 text-xs font-bold tracking-widest text-primary uppercase">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
-<<<<<<< HEAD
               Donation Manager Operations
-=======
-              Saylani Sadqa Operations
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
             </p>
           </header>
           <div className="px-6 py-7 sm:px-9 sm:py-8">

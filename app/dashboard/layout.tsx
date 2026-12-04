@@ -8,11 +8,7 @@ import { connection } from "next/server";
 import { isCurrentLoginSession, isRetryableDatabaseLookupError } from "@/lib/admin-accounts";
 
 export const metadata = {
-<<<<<<< HEAD
   title: "Dashboard | Donation Manager",
-=======
-  title: "Dashboard | Saylani Donation Manager",
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   description: "Monthly donation reports and field operations dashboard.",
 };
 

@@ -295,7 +295,6 @@ VALUES
   ('USR0250', 'Usman Akhtar', 'user0250@demo.sadqabox.test', '3006252285', 'C004', NULL, 'field_staff', 'active', NULL)
 ON CONFLICT DO NOTHING;
 
-<<<<<<< HEAD
 INSERT INTO partners (partner_id, partner_name, partner_type, city_id, contact_person, email, partnership_status, agreement_start, notes, is_demo_record)
 VALUES
   ('PAR001', 'Community Care Network', 'Corporate Prospect', 'C004', 'Sara Ahmed', 'partnership1@demo.sadqabox.test', 'Under Discussion', '2026-01-11', 'Fictional demo partner; not a real agreement.', TRUE),
@@ -326,21 +325,6 @@ ON CONFLICT (demo_id) DO UPDATE SET
   reporting_period = EXCLUDED.reporting_period,
   updated_at = CURRENT_TIMESTAMP;
 
-=======
-INSERT INTO partners (partner_id, partner_name, partner_type, city_id, contact_person, email, partnership_status, agreement_start, notes)
-VALUES
-  ('PAR001', 'Community Care Network', 'Corporate Prospect', 'C004', 'Sara Ahmed', 'partnership1@demo.sadqabox.test', 'Under Discussion', '2026-01-11', 'Fictional demo partner; not a real agreement.'),
-  ('PAR002', 'Hope Welfare Group', 'Community Organization', 'C002', 'Farhan Raza', 'partnership2@demo.sadqabox.test', 'Prospective', '2026-07-05', 'Fictional demo partner; not a real agreement.'),
-  ('PAR003', 'City Market Association', 'NGO', 'C004', 'Hassan Hussain', 'partnership3@demo.sadqabox.test', 'Under Discussion', '2026-07-25', 'Fictional demo partner; not a real agreement.'),
-  ('PAR004', 'Bright Future Foundation', 'NGO', 'C004', 'Sara Butt', 'partnership4@demo.sadqabox.test', 'Under Discussion', '2026-04-24', 'Fictional demo partner; not a real agreement.'),
-  ('PAR005', 'Unity Retail Partners', 'Community Organization', 'C002', 'Usman Siddiqui', 'partnership5@demo.sadqabox.test', 'Prospective', '2026-02-28', 'Fictional demo partner; not a real agreement.'),
-  ('PAR006', 'Green Crescent Society', 'Retail Association', 'C003', 'Maryam Butt', 'partnership6@demo.sadqabox.test', 'Prospective', '2026-03-17', 'Fictional demo partner; not a real agreement.'),
-  ('PAR007', 'Neighborhood Support Trust', 'Retail Association', 'C001', 'Bilal Sheikh', 'partnership7@demo.sadqabox.test', 'Active', '2026-03-30', 'Fictional demo partner; not a real agreement.'),
-  ('PAR008', 'Demo Fuel Network', 'Retail Association', 'C001', 'Hamza Shah', 'partnership8@demo.sadqabox.test', 'Prospective', '2026-09-10', 'Fictional demo partner; not a real agreement.'),
-  ('PAR009', 'Noor Community Network', 'Community Organization', 'C001', 'Noor Ahmed', 'partnership9@demo.sadqabox.test', 'Active', '2026-01-15', 'Fictional demo partner; linked leaderboard records are synthetic.')
-ON CONFLICT DO NOTHING;
-
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 INSERT INTO riders (rider_id, team_id, employment_status, assigned_zone)
 VALUES
   ('RID001', 'USR0015', 'Active', 'West'),

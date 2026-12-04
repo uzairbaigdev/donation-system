@@ -6,7 +6,6 @@ function isWithinArea(pathname: string, area: string) {
 }
 
 export function proxy(request: NextRequest) {
-<<<<<<< HEAD
   if (request.nextUrl.pathname.startsWith("/api/")) {
     const apiBaseUrl = process.env.API_BASE_URL?.trim();
     if (!apiBaseUrl) return NextResponse.next();
@@ -21,8 +20,6 @@ export function proxy(request: NextRequest) {
     return NextResponse.next({ request: { headers } });
   }
 
-=======
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   const session = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const user = verifyUserSession(session);
   if (!user) {
@@ -46,9 +43,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-<<<<<<< HEAD
   matcher: ["/dashboard/:path*", "/api/:path*"],
-=======
-  matcher: ["/dashboard/:path*"],
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 };

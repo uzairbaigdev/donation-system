@@ -10,11 +10,7 @@ import PageHeading from "@/components/dashboard/page-heading";
 import RecordExplorer from "@/components/dashboard/record-explorer";
 import { formatCompactNumber } from "@/lib/number-format";
 
-<<<<<<< HEAD
 export const metadata = { title: "Rider Dashboard | Donation Manager", description: "Personal task and collection overview." };
-=======
-export const metadata = { title: "Rider Dashboard | Saylani Donation Manager", description: "Personal task and collection overview." };
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
 
 export default async function RiderDashboardPage() {
   await connection();

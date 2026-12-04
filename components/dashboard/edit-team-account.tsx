@@ -35,11 +35,7 @@ export default function EditTeamAccount({ account, onClose, onSaved }: {
     }
   }
 
-<<<<<<< HEAD
   const isRider = account.role === 'Rider';
-=======
-  const isOfficer = account.role === 'Collection Officer' || account.role === 'Installation Officer';
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
   return <div className="fixed inset-0 z-50 grid place-items-center bg-[#142019]/55 p-4" onKeyDown={event => { if (event.key === 'Escape' && !saving) onClose(); }}>
     <section role="dialog" aria-modal="true" aria-labelledby="edit-team-title" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl">
       <h2 id="edit-team-title" className="text-xl font-bold text-[#203526]">Edit team account</h2>
@@ -50,11 +46,7 @@ export default function EditTeamAccount({ account, onClose, onSaved }: {
           <label className="grid gap-1.5 text-sm font-semibold">Email<input name="email" type="email" defaultValue={account.email} maxLength={254} required className={field} /></label>
           <label className="grid gap-1.5 text-sm font-semibold">Phone<input name="phone" type="tel" defaultValue={account.phone || ''} minLength={7} maxLength={32} required className={field} /></label>
           <label className="grid gap-1.5 text-sm font-semibold">Login status<select name="accountStatus" defaultValue={account.accountStatus} className={field}><option value="active">Active</option><option value="inactive">Inactive</option><option value="suspended">Suspended</option></select></label>
-<<<<<<< HEAD
           {isRider && <>
-=======
-          {isOfficer && <>
->>>>>>> 19a0f2c746500636563e471676de02968aa7b3bd
             <label className="grid gap-1.5 text-sm font-semibold">Employment status<select name="employmentStatus" defaultValue={account.employmentStatus || 'Active'} className={field}><option>Active</option><option>Inactive</option></select></label>
             <p className="rounded-xl bg-[#f2f8ef] p-3 text-sm font-normal text-[#536455] sm:col-span-2">City-wide Rider. This Rider can receive work from any area or branch in {account.cityName || 'their assigned city'}.</p>
           </>}
