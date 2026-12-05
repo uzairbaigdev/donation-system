@@ -100,7 +100,7 @@ export function createCopilotTools(session: UserSession) {
       execute: async ({ year, city, channel }) => {
         const scope = await resolveCityScope(session, city);
         if (!scope.allowed) return { kind: "access_denied", message: scope.message };
-        const data = await getMonthlyReports({ year, city: scope.network ? (city ? (await cityIdForName(city)) ?? undefined : undefined) : scope.cityId ?? undefined, channel }, { cityId: scope.cityId, network: scope.network });
+        const data = await getMonthlyReports({ year, city: scope.cityId ?? undefined, channel }, { cityId: scope.cityId, network: scope.network });
         return {
           kind: "summary",
           title: city ? `${city} reported summary` : "Network reported summary",
@@ -129,7 +129,7 @@ export function createCopilotTools(session: UserSession) {
       execute: async ({ year, city, analysis }) => {
         const scope = await resolveCityScope(session, city);
         if (!scope.allowed) return { kind: "access_denied", message: scope.message };
-        const reportData = await getMonthlyReports({ year, city: scope.network ? (city ? (await cityIdForName(city)) ?? undefined : undefined) : scope.cityId ?? undefined }, { cityId: scope.cityId, network: scope.network });
+        const reportData = await getMonthlyReports({ year, city: scope.cityId ?? undefined }, { cityId: scope.cityId, network: scope.network });
         if (analysis === "collections_over_time") return { kind: "chart", chartType: "line", title: "Collections over time", xLabel: "Month", yLabel: "PKR collected", unit: "PKR", data: reportData.monthly.map((row) => ({ name: row.month, value: row.collections ?? 0 })), period: year === "all" ? "All available years" : year, source: reportData.source };
         if (analysis === "collections_by_city") return { kind: "chart", chartType: "bar", title: "Collections by city", xLabel: "City", yLabel: "PKR collected", unit: "PKR", data: reportData.byCity.map((row) => ({ name: row.name, value: row.value ?? 0 })), period: year === "all" ? "All available years" : year, source: reportData.source };
         if (analysis === "collections_by_channel") return { kind: "chart", chartType: "channel_line", title: "Public versus branch collections", xLabel: "Month", yLabel: "PKR collected", unit: "PKR", data: reportData.monthly.map((row) => ({ name: row.month, public: row.public ?? 0, branch: row.branch ?? 0 })), period: year === "all" ? "All available years" : year, source: reportData.source };
