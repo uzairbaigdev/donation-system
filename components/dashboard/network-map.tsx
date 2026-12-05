@@ -124,6 +124,31 @@ export default function NetworkMap({ cities, inventoryHref, canEdit = false, syn
     locateDatabaseBox(boxIdInput);
   }
   return <section aria-label="Donation box location network" aria-busy={pending} className="mb-6 overflow-hidden rounded-3xl border border-[#dfe9d9] bg-white">
+    <div ref={mapRef} className="network-map-fullscreen relative scroll-mt-6">
+      <div className="absolute left-3 right-16 top-3 z-10 rounded-xl border border-[#dce8dc] bg-white/95 p-3 shadow-lg backdrop-blur-sm sm:left-4 sm:right-auto sm:w-[360px]">
+        <form onSubmit={handleBoxLookup} className="flex items-end gap-2">
+          <label className="grid min-w-0 flex-1 gap-1.5 text-xs font-semibold text-[#536455]">Go to a database box<input type="search" value={boxIdInput} onChange={event => { const value = event.target.value; setBoxIdInput(value); setBoxLookupMessage(''); const exactMatch = allBoxes.find(box => box.id.toLocaleUpperCase('en') === value.trim().toLocaleUpperCase('en')); if (value.trim() && exactMatch) locateDatabaseBox(value); }} maxLength={32} autoComplete="off" spellCheck={false} placeholder="Enter the exact box ID" className={field} /></label>
+          <button type="submit" className="h-10 shrink-0 rounded-lg bg-[#276431] px-3 text-xs font-bold text-white">Locate</button>
+        </form>
+        {boxLookupMessage && <p role="status" aria-live="polite" className={`mt-2 text-xs ${boxLookupError ? 'text-[#913a34]' : 'text-[#276431]'}`}>{boxLookupMessage}</p>}
+      </div>
+      <Canvas
+        points={points}
+        densities={visibleRegionDensities}
+        bounds={focus ?? bounds}
+        fitKey={fitKey}
+        selectedId={selected?.id || ''}
+        label={label}
+        showDemoBoxes={showDemoBoxes}
+        fullscreenContainerRef={mapRef}
+        onSelect={id => { const box = boxes.find(item => item.id === id); if (box) chooseBox(box); }}
+        onPick={picking && selected && canEdit ? (latitude, longitude) => {
+          setPicked({ latitude: Number(latitude.toFixed(6)), longitude: Number(longitude.toFixed(6)) });
+          setPicking(false);
+          requestAnimationFrame(() => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+        } : undefined}
+      />
+    </div>
     <div className="flex flex-wrap items-start justify-between gap-5 bg-[#06241e] px-6 py-6 text-white sm:px-8">
       <div><p className="text-[10px] font-bold uppercase tracking-[.22em] text-[#86bb9f]">Live donation network</p><h2 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">Boxes across <span className="text-[#65ff83]">{label}</span></h2><p className="mt-2 text-xs leading-5 text-[#b0cebd]">Region labels show each area’s share of the 49,000 demo boxes. Darker green means more boxes; database totals stay separate.</p></div>
       <div className="flex gap-6">{[[allBoxes.length, 'Registered boxes'], [locatedCount, 'GPS located']].map(([value, title]) => <div key={title}><p className="text-3xl font-black text-[#65ff83]">{number(Number(value))}</p><p className="mt-1 text-[10px] uppercase tracking-wider text-[#b0cebd]">{title}</p></div>)}</div>
@@ -160,31 +185,6 @@ export default function NetworkMap({ cities, inventoryHref, canEdit = false, syn
       </div>
     </div>
     {picking && selected && <div role="status" className="flex items-center justify-between gap-3 bg-[#fff4db] px-5 py-3 text-xs text-[#76561a]">Click the exact box location, then review and save its GPS coordinates.<button type="button" onClick={() => setPicking(false)} className="font-bold underline">Cancel</button></div>}
-    <div ref={mapRef} className="network-map-fullscreen relative scroll-mt-6">
-      <div className="absolute left-3 right-16 top-3 z-10 rounded-xl border border-[#dce8dc] bg-white/95 p-3 shadow-lg backdrop-blur-sm sm:left-4 sm:right-auto sm:w-[360px]">
-        <form onSubmit={handleBoxLookup} className="flex items-end gap-2">
-          <label className="grid min-w-0 flex-1 gap-1.5 text-xs font-semibold text-[#536455]">Go to a database box<input type="search" value={boxIdInput} onChange={event => { const value = event.target.value; setBoxIdInput(value); setBoxLookupMessage(''); const exactMatch = allBoxes.find(box => box.id.toLocaleUpperCase('en') === value.trim().toLocaleUpperCase('en')); if (value.trim() && exactMatch) locateDatabaseBox(value); }} maxLength={32} autoComplete="off" spellCheck={false} placeholder="Enter the exact box ID" className={field} /></label>
-          <button type="submit" className="h-10 shrink-0 rounded-lg bg-[#276431] px-3 text-xs font-bold text-white">Locate</button>
-        </form>
-        {boxLookupMessage && <p role="status" aria-live="polite" className={`mt-2 text-xs ${boxLookupError ? 'text-[#913a34]' : 'text-[#276431]'}`}>{boxLookupMessage}</p>}
-      </div>
-      <Canvas
-        points={points}
-        densities={visibleRegionDensities}
-        bounds={focus ?? bounds}
-        fitKey={fitKey}
-        selectedId={selected?.id || ''}
-        label={label}
-        showDemoBoxes={showDemoBoxes}
-        fullscreenContainerRef={mapRef}
-        onSelect={id => { const box = boxes.find(item => item.id === id); if (box) chooseBox(box); }}
-        onPick={picking && selected && canEdit ? (latitude, longitude) => {
-          setPicked({ latitude: Number(latitude.toFixed(6)), longitude: Number(longitude.toFixed(6)) });
-          setPicking(false);
-          requestAnimationFrame(() => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-        } : undefined}
-      />
-    </div>
     <div className="flex flex-wrap items-center justify-between gap-3 bg-[#06241e] px-5 py-3 text-[11px] text-[#b0cebd]"><div className="flex flex-wrap gap-4">{[['#16a34a', 'Database boxes'], ...(showDemoBoxes ? [['#8bd17c', 'Synthetic demo boxes'] as [string, string]] : [])].map(([color, title]) => <span key={title}><i className="mr-2 inline-block size-3 rounded-full border-2 border-white" style={{ background: color, boxShadow: `0 0 8px ${color}` }}/>{title}</span>)}</div><span>Drag to explore · Zoom to inspect small demo boxes · Select a database box for details</span></div>
     {allBoxes.length - locatedCount > 0 && <p className="border-b border-[#e8efe3] bg-[#fff9eb] px-5 py-4 text-xs leading-5 text-[#76561a]"><b>{number(allBoxes.length - locatedCount)} boxes need GPS coordinates.</b> Their addresses are listed below. {canEdit ? 'Select a box to save its location.' : 'Ask your City or Branch Admin to save their locations.'} Monthly box totals do not contain individual GPS locations.</p>}
     <div className="grid gap-5 p-5 lg:grid-cols-2"><div ref={listRef} className="scroll-mt-6">{gpsHelp && <p role="status" className="mb-3 rounded-xl bg-[#e7f7e8] p-3 text-xs font-semibold text-[#276431]">Select a box below to add its GPS location. You can enter coordinates, use your current GPS, or choose the location on the map.</p>}

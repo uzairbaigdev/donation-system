@@ -1,3 +1,4 @@
+import Link from "next/link";
 import Icon from "./icons";
 import type { IconName } from "./icons";
 import type { MetricTone } from "@/lib/dashboard-types";
@@ -16,6 +17,7 @@ export type MetricItem = {
   note?: string;
   icon?: IconName;
   tone?: MetricTone;
+  href?: string;
 };
 
 type MetricGridProps = {
@@ -23,8 +25,9 @@ type MetricGridProps = {
   columns?: 2 | 3 | 4;
 };
 
-export function MetricCard({ label, value, note, icon = "chart", tone = "green" }: MetricItem) {
-  return <article className="rounded-2xl border border-[#e3ebe0] bg-white p-5 shadow-[0_3px_14px_rgba(28,52,33,.035)] transition duration-200 hover:-translate-y-1 hover:border-[#cbdcc5] hover:shadow-[0_12px_28px_rgba(28,52,33,.08)]"><div className="mb-4 flex items-center justify-between"><span className={`grid size-10 place-items-center rounded-xl ${tones[tone]}`}><Icon name={icon} size={20}/></span><span className="h-1.5 w-12 rounded-full bg-[#f0f4ee]"/></div><p className="text-sm font-semibold text-[#657568]">{label}</p><p className="mt-1.5 text-[clamp(22px,2vw,30px)] font-bold tracking-[-.6px] text-[#1d3323]">{value}</p>{note && <p className="mt-2 text-xs text-[#718073]">{note}</p>}</article>;
+export function MetricCard({ label, value, note, icon = "chart", tone = "green", href }: MetricItem) {
+  const card = <article className="rounded-2xl border border-[#e3ebe0] bg-white p-5 shadow-[0_3px_14px_rgba(28,52,33,.035)] transition duration-200 hover:-translate-y-1 hover:border-[#cbdcc5] hover:shadow-[0_12px_28px_rgba(28,52,33,.08)]"><div className="mb-4 flex items-center justify-between"><span className={`grid size-10 place-items-center rounded-xl ${tones[tone]}`}><Icon name={icon} size={20}/></span>{href ? <Icon name="arrow" size={18} className="text-[#718073]"/> : <span className="h-1.5 w-12 rounded-full bg-[#f0f4ee]"/>}</div><p className="text-sm font-semibold text-[#657568]">{label}</p><p className="mt-1.5 text-[clamp(22px,2vw,30px)] font-bold tracking-[-.6px] text-[#1d3323]">{value}</p>{note && <p className="mt-2 text-xs text-[#718073]">{note}</p>}</article>;
+  return href ? <Link href={href} scroll={false} aria-label={`${label}: ${value}. View details`} className="block h-full rounded-2xl no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#276431] focus-visible:ring-offset-2">{card}</Link> : card;
 }
 
 export default function MetricGrid({ items, columns = 4 }: MetricGridProps) {

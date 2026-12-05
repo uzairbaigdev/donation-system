@@ -5,10 +5,21 @@ import {JSDOM} from 'jsdom';
 import {createJiti} from 'jiti';
 const jiti=createJiti(import.meta.url,{jsx:{runtime:'automatic'},tsconfigPaths:true});
 const {default:RankingBoard}=await jiti.import('../components/dashboard/ranking-board.tsx');
+const {MetricCard}=await jiti.import('../components/dashboard/metric-grid.tsx');
+const {default:HashScrollTarget}=await jiti.import('../components/dashboard/hash-scroll-target.tsx');
 const {default:NetworkTree}=await jiti.import('../components/dashboard/network-tree.tsx');
 const {NetworkCitySelection,SelectedCityInventoryLink}=await jiti.import('../components/dashboard/network-city-selection.tsx');
 const {buildNetworkLayout}=await jiti.import('../lib/network-layout.ts');
 const {getPublicPartnerLeaderboard}=await jiti.import('../lib/partner-leaderboard.ts');
+const metricHref='/dashboard/collections?year=all&city=all&channel=public#public-collection-records';
+const linkedMetric=new JSDOM(renderToString(React.createElement(MetricCard,{label:'Public collections',value:'Rs 1,000',href:metricHref})));
+assert.equal(linkedMetric.window.document.querySelector('a')?.getAttribute('href'),metricHref);
+assert.equal(linkedMetric.window.document.querySelector('a article p')?.textContent,'Public collections');
+linkedMetric.window.close();
+const staticMetric=new JSDOM(renderToString(React.createElement(MetricCard,{label:'Public collections',value:'Rs 1,000'})));
+assert.equal(staticMetric.window.document.querySelector('a'),null);
+staticMetric.window.close();
+console.log('PASS metric cards link to detail targets only when configured');
 const partnerData={cities:[],partners:[{partner_id:'P1',partner_name:'Company A'},{partner_id:'P2',partner_name:'Company B'},{partner_id:'P3',partner_name:'Company C'}],donationBoxes:[{box_id:'A1',partner_id:'P1',city_id:'K'},{box_id:'A2',partner_id:'P1',city_id:'L'},{box_id:'B1',partner_id:'P2',city_id:'K'}],collections:[
 {box_id:'A1',partner_id:'P1',collection_status:'Verified',collection_amount_pkr:100},
 {box_id:'A2',partner_id:'P1',collection_status:'Verified',collection_amount_pkr:200},
@@ -28,6 +39,16 @@ assert.equal(ranking.window.document.querySelector('ol li > span').textContent,'
 assert.equal(ranking.window.document.querySelector('ol b').textContent,'Karachi');
 assert.ok(ranking.window.document.body.textContent.includes('1 entries have no amount to rank this period.'));
 ranking.window.close();
+const extendedEntries=Array.from({length:12},(_,index)=>({name:`City ${index+1}`,value:120-index}));
+const extendedRanking=new JSDOM(renderToString(React.createElement(RankingBoard,{entries:extendedEntries,maxVisibleEntries:10})));
+assert.equal(extendedRanking.window.document.querySelectorAll('ol li').length,10);
+assert.ok(extendedRanking.window.document.body.textContent.includes('Read more (2 more)'));
+extendedRanking.window.close();
+const mixedEntries=[...extendedEntries.slice(0,8),...Array.from({length:5},(_,index)=>({name:`Awaiting ${index+1}`,value:null}))];
+const mixedRanking=new JSDOM(renderToString(React.createElement(RankingBoard,{entries:mixedEntries,maxVisibleEntries:10})));
+assert.equal(mixedRanking.window.document.querySelectorAll('ol li').length,10);
+assert.ok(mixedRanking.window.document.body.textContent.includes('Read more (3 more)'));
+mixedRanking.window.close();
 assert.ok(!renderToString(React.createElement(RankingBoard,{entries:[]})).includes('NaN'));
 assert.ok(renderToString(React.createElement(RankingBoard,{entries:[entries[0]]})).includes('Champion'));
 console.log('PASS podium order, remaining ranks, missing amounts and one/zero entry states');
@@ -40,10 +61,18 @@ const view=()=>React.createElement(NetworkCitySelection,{initialCity:'K'},React.
  React.createElement(SelectedCityInventoryLink,{href:inventoryHref,className:'inventory-header-link'},'Open box inventory'),
  React.createElement(NetworkTree,{cities,inventoryHref}),
  React.createElement(SelectedCityInventoryLink,{href:inventoryHref,className:'inventory-footer-link'},'Registered box inventory')));
-const dom=new JSDOM(`<div id="root">${renderToString(view())}</div>`,{url:'http://localhost/'});
+const dom=new JSDOM(`<div id="root">${renderToString(view())}</div>`,{url:'http://localhost/',pretendToBeVisual:true});
 globalThis.window=dom.window;globalThis.self=dom.window;globalThis.document=dom.window.document;globalThis.HTMLElement=dom.window.HTMLElement;globalThis.Event=dom.window.Event;globalThis.IS_REACT_ACT_ENVIRONMENT=true;
-const {hydrateRoot}=await import('react-dom/client');let root;const errors=[];
+const {createRoot,hydrateRoot}=await import('react-dom/client');let root;const errors=[];
+const rankingView=React.createElement(RankingBoard,{entries:mixedEntries,maxVisibleEntries:10});
+const rankingContainer=document.createElement('div');rankingContainer.innerHTML=renderToString(rankingView);document.body.appendChild(rankingContainer);let rankingRoot;
 try {
+ await act(async()=>{rankingRoot=hydrateRoot(rankingContainer,rankingView,{onRecoverableError:error=>errors.push(error)});});
+ assert.equal(rankingContainer.querySelectorAll('ol li').length,10);
+ const readMore=rankingContainer.querySelector('button[aria-expanded="false"]');assert.ok(readMore);await act(async()=>readMore.click());
+ assert.equal(rankingContainer.querySelectorAll('ol li').length,13);assert.equal(rankingContainer.querySelector('button[aria-expanded="true"]').textContent,'Show less');
+ await act(async()=>rankingContainer.querySelector('button[aria-expanded="true"]').click());assert.equal(rankingContainer.querySelectorAll('ol li').length,10);
+ console.log('PASS ranking board shows top 10 with accessible read-more expansion and collapse');
  await act(async()=>{root=hydrateRoot(document.getElementById('root'),view(),{onRecoverableError:error=>errors.push(error)});});
  assert.equal(document.querySelector('[aria-label="Selected node details"] h3').textContent,'Karachi');assert.equal(document.querySelectorAll('[data-tree-node="area"]').length,2);assert.equal(document.querySelectorAll('[data-tree-node="box"]').length,2);assert.equal(document.querySelectorAll('[data-tree-edge]').length,4);
  assert.equal(new URL(document.querySelector('[aria-label="Selected node details"] a').href).searchParams.get('city'),'K');
@@ -66,4 +95,15 @@ try {
  await act(async()=>document.querySelector('[data-node-id="channel:public"]').click());assert.ok(document.querySelector('[aria-label="Selected node details"]').textContent.includes('PKR 150M'));assert.ok(document.querySelector('[aria-label="Selected node details"]').textContent.includes('Individual area names, box IDs'));
  assert.deepEqual(errors,[]);console.log('PASS imported city money and channel/box-count branches render with zero registered boxes, without fabricated box IDs');
 
-}finally{if(root)await act(async()=>root.unmount());dom.window.close();}
+ dom.reconfigure({url:'http://localhost/dashboard/collections#public-collection-records'});
+ const hashScrollCalls=[];
+ dom.window.scrollTo=function(options){hashScrollCalls.push(options);};
+ const hashTargetContainer=document.createElement('div');document.body.appendChild(hashTargetContainer);
+ const hashTargetRoot=createRoot(hashTargetContainer);
+ await act(async()=>hashTargetRoot.render(React.createElement(HashScrollTarget,{id:'public-collection-records',className:'scroll-mt-24'},React.createElement('h2',null,'Public collection records'))));
+ await act(async()=>new Promise(resolve=>setTimeout(resolve,25)));
+ assert.equal(hashScrollCalls.length,1);assert.deepEqual(hashScrollCalls[0],{left:0,top:0,behavior:'instant'});
+ assert.equal(document.activeElement.id,'public-collection-records');
+ await act(async()=>hashTargetRoot.unmount());
+ console.log('PASS matching hash waits for target mount, focuses it, and scrolls it into view');
+}finally{if(rankingRoot)await act(async()=>rankingRoot.unmount());if(root)await act(async()=>root.unmount());dom.window.close();}

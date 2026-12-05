@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @import "../styles/theme.css";
 
+html {
+  overflow-x: auto;
+}
+
 .collection-trend-plot {
   --collection-period-width: 36px;
   min-width: calc(var(--collection-period-count) * var(--collection-period-width) + 64px);

@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import { formatCompactNumber } from "@/lib/number-format";
 import Icon from "./icons";
 
@@ -16,12 +19,15 @@ export default function RankingBoard({
   label = "Collection champions",
   emptyName = "Awaiting records",
   startAfterPodium = false,
+  maxVisibleEntries,
 }: {
   entries: RankingEntry[];
   label?: string;
   emptyName?: string;
   startAfterPodium?: boolean;
+  maxVisibleEntries?: number;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const ranked: Slot[] = entries
     .filter((entry): entry is RankingEntry & { value: number } => entry.value !== null)
     .map((entry, index) => ({ ...entry, rank: index + 1 }));
@@ -42,6 +48,9 @@ export default function RankingBoard({
       : awaiting.length
         ? awaiting
         : [1, 2, 3].map(rank => ({ name: emptyName, value: null, rank, empty: true }));
+  const visibleRows = maxVisibleEntries !== undefined && !expanded
+    ? rows.slice(0, maxVisibleEntries)
+    : rows;
 
   return (
     <section aria-label={label} className="overflow-hidden rounded-3xl border border-[#e0e9db] bg-white shadow-[0_12px_40px_#20352608]">
@@ -86,7 +95,7 @@ export default function RankingBoard({
         <span className="text-[10px] text-[#819176]">{ranked.length} ranked · {awaiting.length} awaiting</span>
       </div>
       <ol start={startAfterPodium ? 4 : 1} aria-label={startAfterPodium ? "Rankings from fourth place" : "Full leaderboard"} className="divide-y divide-[#edf1e9] px-4 pb-3 sm:px-7">
-        {rows.map((entry, index) => (
+        {visibleRows.map((entry, index) => (
           <li key={entry.awaiting ? `awaiting-${entry.name}-${index}` : `rank-${entry.rank}-${entry.name}`} className="flex items-center gap-3 py-4">
             <span className="w-7 text-lg font-semibold tabular-nums text-[#8b9985]">{entry.rank === null ? "—" : String(entry.rank).padStart(2, "0")}</span>
             <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#eef4e9] text-xs font-bold text-[#588046]">{entry.empty ? <Icon name="handshake" size={18} /> : entry.name.slice(0, 2).toUpperCase()}</span>
@@ -99,6 +108,18 @@ export default function RankingBoard({
           </li>
         ))}
       </ol>
+      {maxVisibleEntries !== undefined && rows.length > maxVisibleEntries && (
+        <div className="px-7 pb-5 text-center">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(current => !current)}
+            className="rounded-lg border border-[#dce8dc] px-4 py-2 text-sm font-semibold text-[#276431] transition hover:bg-[#f5faf2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#276431]"
+          >
+            {expanded ? "Show less" : `Read more (${rows.length - maxVisibleEntries} more)`}
+          </button>
+        </div>
+      )}
       {!ranked.length && <p className="px-7 pb-5 text-center text-xs text-[#819176]">{entries.length ? "No verified collections this month. Eligible entities are listed as awaiting." : "Rankings will fill automatically when recorded collections are available."}</p>}
       {awaiting.length > 0 && <p className="px-7 pb-5 text-xs text-[#718073]">{awaiting.length} entries have no amount to rank this period.</p>}
     </section>

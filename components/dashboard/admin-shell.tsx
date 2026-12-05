@@ -18,7 +18,7 @@ export default function AdminShell({
   userRole: string;
 }) {
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[#f7faf5] font-sans text-[#192d21]">
+    <div className="min-h-screen overflow-x-clip bg-[#f7faf5] font-sans text-[#192d21]">
       <Suspense fallback={null}><NavigationProgress /></Suspense>
       <Sidebar canManageAdmins={canManageAdmins} userName={userName} userRole={userRole} />
       <Copilot userRole={userRole} />

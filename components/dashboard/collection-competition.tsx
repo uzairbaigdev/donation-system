@@ -31,7 +31,11 @@ export default function CollectionCompetition({
         {levels.map(level => (
           <div key={level.title}>
             <h3 className="mb-2 text-sm font-bold text-[#344639]">{level.title}</h3>
-            <RankingBoard entries={level.entries} label={level.label} />
+            <RankingBoard
+              entries={level.entries}
+              label={level.label}
+              maxVisibleEntries={role === "super_admin" ? 10 : undefined}
+            />
           </div>
         ))}
       </div>

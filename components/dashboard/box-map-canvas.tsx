@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Map as LibreMap, GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Feature, FeatureCollection, Geometry, Point } from 'geojson';
-import type { BoxPointProperties } from '@/lib/box-map';
+import { PAKISTAN_BOUNDS, type BoxPointProperties } from '@/lib/box-map';
 
 function normalizeRegion(value: string): string {
   const normalized = value.toLowerCase().replace(/[^a-z]/g, '');
@@ -64,28 +64,54 @@ export default function BoxMapCanvas({ points, densities = [], bounds, selectedI
   useEffect(() => { latest.current = { points, densities, bounds, onSelect, onPick }; });
   useEffect(() => {
     let cancelled = false, map: LibreMap | undefined, observer: ResizeObserver | undefined;
+    let lastValidCamera: { center: [number, number]; zoom: number } | null = null;
+    let restoringCamera = false;
+    const keepCameraOnPakistan = () => {
+      if (!map || !map.getLayer('pakistan-fill')) return;
+      const center = map.getCenter();
+      const isOnPakistan = map.queryRenderedFeatures(map.project(center), { layers: ['pakistan-fill'] }).length > 0;
+      if (isOnPakistan) {
+        lastValidCamera = { center: [center.lng, center.lat], zoom: map.getZoom() };
+      } else if (lastValidCamera && !restoringCamera) {
+        restoringCamera = true;
+        map.once('moveend', () => { restoringCamera = false; });
+        map.easeTo({ ...lastValidCamera, duration: 250 });
+      }
+    };
     void import('maplibre-gl').then(lib => {
       if (cancelled || !container.current) return;
       lib.setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).toString());
       map = new lib.Map({ container: container.current, style: 'https://tiles.openfreemap.org/styles/dark',
         bounds: latest.current.bounds, fitBoundsOptions: { padding: 45, maxZoom: 13 },
-        minZoom: 3, maxZoom: 19, renderWorldCopies: false, attributionControl: { compact: true } });
+        maxBounds: PAKISTAN_BOUNDS, minZoom: 3, maxZoom: 16, renderWorldCopies: false, attributionControl: { compact: true } });
+      const lockPakistanZoomOut = () => {
+        const zoom = map?.cameraForBounds(PAKISTAN_BOUNDS, { padding: 45 })?.zoom;
+        if (zoom !== undefined) map?.setMinZoom(Math.max(3, zoom));
+      };
       instance.current = map;
       map.addControl(new lib.NavigationControl({ showCompass: true }), 'top-right');
       map.addControl(new lib.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left');
       map.addControl(new lib.FullscreenControl({ container: fullscreenContainerRef.current ?? undefined }), 'top-right');
       map.on('load', () => {
         if (!map || cancelled) return;
+        lockPakistanZoomOut();
         // Keep geographic detail subtle inside Pakistan; the outside mask clips it away.
         for (const layer of map.getStyle().layers) {
           const name = `${layer.id} ${'source-layer' in layer ? layer['source-layer'] : ''}`;
           if (layer.type === 'background') {
             map.setPaintProperty(layer.id, 'background-color', '#051c18');
-          } else if (layer.type === 'line' && /boundary|waterway|transportation|road/i.test(name) && !/casing|outline|tunnel/i.test(layer.id)) {
+          } else if (layer.type === 'line' && /boundary|waterway|transportation|road|highway/i.test(name) && !/tunnel/i.test(layer.id)) {
             map.setLayoutProperty(layer.id, 'visibility', 'visible');
-            map.setPaintProperty(layer.id, 'line-color', /waterway/i.test(name) ? '#85b9aa' : '#b0bdb5');
-            map.setPaintProperty(layer.id, 'line-opacity', /boundary/i.test(name) ? .45 : .28);
-            map.setPaintProperty(layer.id, 'line-width', ['interpolate', ['linear'], ['zoom'], 4, .5, 10, .9, 16, 1.6]);
+            const isBoundary = /boundary/i.test(name), isWaterway = /waterway/i.test(name);
+            const isCasing = /casing|outline/i.test(layer.id), isMajorRoad = /motorway|major|primary|trunk/i.test(layer.id);
+            map.setPaintProperty(layer.id, 'line-color', isWaterway ? '#6ba8ab' : isBoundary ? '#54786a' : isCasing ? '#63796d' : '#b7c8bb');
+            map.setPaintProperty(layer.id, 'line-opacity', isBoundary ? .68 : isWaterway ? .72 : .9);
+            map.setPaintProperty(layer.id, 'line-width', ['interpolate', ['linear'], ['zoom'], 4, .55, 10, isMajorRoad ? 1.25 : .9, 16, isCasing && isMajorRoad ? 3.2 : isMajorRoad ? 2.2 : isCasing ? 2 : 1.5]);
+          } else if (layer.type === 'fill' && /building/i.test(name)) {
+            map.setLayoutProperty(layer.id, 'visibility', 'visible');
+            map.setPaintProperty(layer.id, 'fill-color', '#c6d6cb');
+            map.setPaintProperty(layer.id, 'fill-opacity', ['interpolate', ['linear'], ['zoom'], 12, .08, 16, .34]);
+            if (layer.paint?.['fill-outline-color'] !== undefined) map.setPaintProperty(layer.id, 'fill-outline-color', '#9aad9f');
           } else if (layer.type === 'fill' && /water|park|wood|forest/i.test(name)) {
             map.setLayoutProperty(layer.id, 'visibility', 'visible');
             map.setPaintProperty(layer.id, 'fill-color', /water/i.test(name) ? '#cde7df' : '#dfece1');
@@ -100,6 +126,11 @@ export default function BoxMapCanvas({ points, densities = [], bounds, selectedI
         const detailLayer = map.getStyle().layers.find(layer => layer.type !== 'background')?.id;
         map.addSource('pakistan-boundary', { type: 'geojson', data: '/maps/pakistan-boundary.geojson', attribution: 'Made with Natural Earth' });
         map.addLayer({ id: 'pakistan-fill', type: 'fill', source: 'pakistan-boundary', paint: { 'fill-color': '#ffffff', 'fill-opacity': 1 } }, detailLayer);
+        map.once('idle', () => {
+          if (cancelled || !map) return;
+          keepCameraOnPakistan();
+          map.on('moveend', keepCameraOnPakistan);
+        });
         // A world polygon with Pakistan cut out hides neighbouring geography and labels.
         map.addSource('pakistan-outside-mask', { type: 'geojson', data: '/maps/pakistan-outside-mask.geojson' });
         map.addLayer({ id: 'pakistan-outside-mask', type: 'fill', source: 'pakistan-outside-mask', paint: { 'fill-color': '#051c18', 'fill-opacity': 1 } });
@@ -189,7 +220,7 @@ export default function BoxMapCanvas({ points, densities = [], bounds, selectedI
       });
       map.on('error', () => { if (!cancelled) setError('Map tiles could not be loaded. Check your connection or use the box list below.'); });
       map.on('idle', () => { if (!cancelled && map?.isStyleLoaded()) setError(''); });
-      observer = new ResizeObserver(() => map?.resize()); observer.observe(container.current);
+      observer = new ResizeObserver(() => { map?.resize(); lockPakistanZoomOut(); }); observer.observe(container.current);
     }).catch(() => { if (!cancelled) setError('The map could not start. Enable WebGL or use the box list below.'); });
     return () => { cancelled = true; observer?.disconnect(); map?.remove(); instance.current = null; };
   }, [attempt, fullscreenContainerRef]);
@@ -259,11 +290,11 @@ export default function BoxMapCanvas({ points, densities = [], bounds, selectedI
           ],
         } }, beforeLiveBoxes);
         map.addLayer({ id: 'demo-box-dots', type: 'circle', source: 'demo-boxes', paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 1.8, 7, 2, 11, 2.6, 15, 3.2],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 1.8, 7, 2, 11, 2.6, 15, 4.2, 16, 5],
           'circle-color': '#064e3b',
           'circle-opacity': 1,
           'circle-stroke-color': '#d1fae5',
-          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3, .25, 10, .65],
+          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3, .25, 10, .65, 16, 1],
         } }, beforeLiveBoxes);
         setDemoLoaded(true);
       })
