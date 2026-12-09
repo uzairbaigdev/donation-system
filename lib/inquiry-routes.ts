@@ -41,6 +41,95 @@ export async function listInquiryRouteAreas(teamId: string, cityId: string) {
   return result.rows;
 }
 
+export async function listBranchAdminRouteAreas(cityId: string, branchId: string) {
+  const result = await getDatabasePool().query<InquiryRouteArea>(`
+    SELECT area.area_id, area.area_name, city.city_name
+    FROM managed_areas area
+    JOIN cities city ON city.city_id = area.city_id
+    WHERE area.city_id = $1 AND area.status = 'active'
+      AND (area.branch_id = $2 OR EXISTS (
+        SELECT 1 FROM area_branch_assignments mapping
+        WHERE mapping.area_id = area.area_id AND mapping.city_id = area.city_id
+          AND mapping.branch_id = $2
+      ))
+    ORDER BY area.area_name
+  `, [cityId, branchId]);
+  return result.rows;
+}
+
+export async function getBranchAdminRouteOptions(cityId: string, areaId: string, branchId: string) {
+  const pool = getDatabasePool();
+  const [areaResult, branchResult] = await Promise.all([
+    pool.query<InquiryRouteArea>(`
+      SELECT area.area_id, area.area_name, city.city_name
+      FROM managed_areas area JOIN cities city ON city.city_id = area.city_id
+      WHERE area.area_id = $1 AND area.city_id = $2 AND area.status = 'active'
+        AND (area.branch_id = $3 OR EXISTS (
+          SELECT 1 FROM area_branch_assignments mapping
+          WHERE mapping.area_id = area.area_id AND mapping.city_id = area.city_id
+            AND mapping.branch_id = $3
+        ))
+    `, [areaId, cityId, branchId]),
+    pool.query<InquiryRouteBranch>(`
+      SELECT branch_id, branch_name FROM branches
+      WHERE branch_id = $1 AND city_id = $2 AND status = 'active'
+    `, [branchId, cityId]),
+  ]);
+  const area = areaResult.rows[0];
+  const branch = branchResult.rows[0];
+  if (!area || !branch) return null;
+
+  const [ridersResult, boxesResult, anchorsResult] = await Promise.all([
+    pool.query<InquiryRouteRider>(`
+      SELECT rider.rider_id, account.full_name AS rider_name
+      FROM team_members account
+      JOIN roles role ON role.role_id = account.role_id AND role.role_key = 'rider'
+      JOIN riders rider ON rider.team_id = account.team_id AND rider.employment_status = 'Active'
+      JOIN rider_area_assignments assigned_area ON assigned_area.rider_id = rider.rider_id
+        AND assigned_area.city_id = $1 AND assigned_area.area_id = $3
+      WHERE account.city_id = $1 AND account.branch_id = $2
+        AND account.identity_type = 'login_account' AND account.account_status = 'active'
+        AND account.deleted_at IS NULL
+      ORDER BY account.full_name
+    `, [cityId, branchId, areaId]),
+    pool.query<InquiryRouteBox>(`
+      SELECT box.box_id, area.area_id, area.area_name, branch.branch_id, branch.branch_name,
+        box.latitude::float8 AS latitude, box.longitude::float8 AS longitude,
+        box.location_description
+      FROM managed_areas area
+      JOIN donation_boxes box ON box.city_id = area.city_id
+        AND LOWER(TRIM(box.area)) = LOWER(TRIM(area.area_name)) AND box.box_status = 'Active'
+      JOIN branch_box_assignments box_branch ON box_branch.box_id = box.box_id
+        AND box_branch.city_id = box.city_id AND box_branch.branch_id = $3
+      JOIN branches branch ON branch.branch_id = box_branch.branch_id
+        AND branch.city_id = box_branch.city_id AND branch.status = 'active'
+      WHERE area.area_id = $2 AND area.city_id = $1 AND area.status = 'active'
+        AND (area.branch_id = branch.branch_id OR EXISTS (
+          SELECT 1 FROM area_branch_assignments mapping
+          WHERE mapping.area_id = area.area_id AND mapping.city_id = area.city_id
+            AND mapping.branch_id = branch.branch_id
+        ))
+      ORDER BY box.box_id
+    `, [cityId, areaId, branchId]),
+    pool.query<InquiryRouteDemoAnchor>(`
+      SELECT DISTINCT box.latitude::float8 AS latitude, box.longitude::float8 AS longitude,
+        box.location_description
+      FROM donation_boxes box
+      JOIN branch_box_assignments box_branch ON box_branch.box_id = box.box_id
+        AND box_branch.city_id = box.city_id AND box_branch.branch_id = $3
+      WHERE box.city_id = $1 AND LOWER(TRIM(box.area)) = LOWER(TRIM($2))
+        AND box.box_status = 'Active' AND box.latitude IS NOT NULL AND box.longitude IS NOT NULL
+      ORDER BY box.location_description LIMIT 100
+    `, [cityId, area.area_name, branchId]),
+  ]);
+  let demoAnchors = anchorsResult.rows;
+  if (!demoAnchors.length && area.city_name) {
+    const cityLocation = findPakistanCityDemoLocation(area.city_name);
+    if (cityLocation) demoAnchors = [{ ...cityLocation, location_description: `${area.city_name} approximate center`, is_approximate: true }];
+  }
+  return { area, branches: [branch], riders: ridersResult.rows, boxes: boxesResult.rows, demoAnchors };
+}
+
 export async function getInquiryRouteOptions(teamId: string, cityId: string, areaId: string, branchId: string | null) {
   const pool = getDatabasePool();
   const areaResult = await pool.query<InquiryRouteArea>(`
@@ -127,10 +216,13 @@ export async function getInquiryRouteOptions(teamId: string, cityId: string, are
       FROM team_members account
       JOIN roles role ON role.role_id = account.role_id AND role.role_key = 'rider'
       JOIN riders rider ON rider.team_id = account.team_id AND rider.employment_status = 'Active'
+      JOIN rider_area_assignments rider_area ON rider_area.rider_id = rider.rider_id
+        AND rider_area.city_id = $1 AND rider_area.area_id = $3
       WHERE account.city_id = $1 AND account.identity_type = 'login_account'
+        AND account.branch_id = $2
         AND account.account_status = 'active' AND account.deleted_at IS NULL
       ORDER BY account.full_name
-    `, [cityId]),
+    `, [cityId, branchId, areaId]),
     pool.query<InquiryRouteBox>(`
       SELECT box.box_id, area.area_id, area.area_name, branch.branch_id, branch.branch_name,
         box.latitude::float8 AS latitude, box.longitude::float8 AS longitude,

@@ -44,7 +44,7 @@ async function MonthlyReportContent({searchParams,view='overview'}: ReportPagePr
   const requested = await searchParams;
   const isUnfilteredSuperAdminOverview = view==='overview' && session.role==='super_admin';
   const isCityAdminOverview = view==='overview' && session.role==='admin';
-  const showLiveCollectionSummaryBelowMetrics = view==='overview' && (session.role==='admin' || isUnfilteredSuperAdminOverview);
+  const showLiveCollectionSummaryBelowMetrics = (view==='overview'||view==='collections') && (session.role==='admin' || isUnfilteredSuperAdminOverview);
   const showSuperAdminCostRecords = session.role==='super_admin' && (view==='overview'||view==='collections');
   const showSuperAdminMapBelowFilters = view==='coverage' && session.role==='super_admin';
   const filters = isUnfilteredSuperAdminOverview

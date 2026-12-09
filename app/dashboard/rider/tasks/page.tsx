@@ -8,8 +8,9 @@ export default async function RiderTasksPage() {
   const session = await getRiderSession();
   const data = await getRiderDashboard(session.userId);
   if (!data) return <PageHeading eyebrow="Rider workspace" title="My Tasks" description="Your login is not linked to a rider profile yet."/>;
+  const assignment = `${data.profile.assigned_area || "Area not assigned"} · ${data.profile.branch_name || "Branch not assigned"}`;
   return <>
-    <PageHeading eyebrow={`${data.profile.city_name || "City not assigned"} · ${data.profile.assigned_zone}`} title="My Tasks" description="Update assigned field tasks and submit collections for review."/>
+    <PageHeading eyebrow={`${data.profile.city_name || "City not assigned"} · ${assignment}`} title="My Tasks" description="Update assigned field tasks and submit collections for review."/>
     <RiderTaskActions tasks={data.tasks} canWork={data.profile.employment_status==='Active'}/>
   </>;
 }

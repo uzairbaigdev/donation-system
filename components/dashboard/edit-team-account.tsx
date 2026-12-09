@@ -1,16 +1,21 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import type { TeamAccount } from '@/lib/admin-accounts';
+import type { TeamAccount, TeamAreaOption, TeamBranchOption } from '@/lib/admin-accounts';
 import { fetchResponse } from '@/lib/client-request';
 
-export default function EditTeamAccount({ account, onClose, onSaved }: {
+export default function EditTeamAccount({ account, branches = [], areas = [], allowRiderAssignment = false, onClose, onSaved }: {
   account: TeamAccount;
+  branches?: TeamBranchOption[];
+  areas?: TeamAreaOption[];
+  allowRiderAssignment?: boolean;
   onClose: () => void;
   onSaved: (account: TeamAccount) => void;
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [riderBranchId, setRiderBranchId] = useState(account.branchId || '');
+  const [riderAreaId, setRiderAreaId] = useState(account.assignedAreaIds?.[0] || '');
   const field = 'h-11 w-full rounded-xl border border-[#dce8dc] bg-white px-3 text-sm font-normal focus:border-[#276431] focus:outline-none focus:ring-2 focus:ring-[#61bb46]/20';
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -23,7 +28,7 @@ export default function EditTeamAccount({ account, onClose, onSaved }: {
       const response = await fetchResponse('/api/team-accounts', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: account.id, ...Object.fromEntries(values) }),
+        body: JSON.stringify({ userId: account.id, ...Object.fromEntries(values), ...(allowRiderAssignment && isRider ? { riderBranchId, riderAreaId } : {}) }),
       });
       const result = await response.json();
       if (!response.ok || !result.account) throw new Error(result.error || 'Could not save account changes.');
@@ -48,7 +53,11 @@ export default function EditTeamAccount({ account, onClose, onSaved }: {
           <label className="grid gap-1.5 text-sm font-semibold">Login status<select name="accountStatus" defaultValue={account.accountStatus} className={field}><option value="active">Active</option><option value="inactive">Inactive</option><option value="suspended">Suspended</option></select></label>
           {isRider && <>
             <label className="grid gap-1.5 text-sm font-semibold">Employment status<select name="employmentStatus" defaultValue={account.employmentStatus || 'Active'} className={field}><option>Active</option><option>Inactive</option></select></label>
-            <p className="rounded-xl bg-[#f2f8ef] p-3 text-sm font-normal text-[#536455] sm:col-span-2">City-wide Rider. This Rider can receive work from any area or branch in {account.cityName || 'their assigned city'}.</p>
+            {allowRiderAssignment ? <>
+              <label className="grid gap-1.5 text-sm font-semibold">Assigned branch<select value={riderBranchId} onChange={event => {setRiderBranchId(event.target.value);setRiderAreaId('');}} required className={field}><option value="">Choose an active branch</option>{branches.filter(branch => branch.city_id === account.cityId).map(branch => <option key={branch.branch_id} value={branch.branch_id}>{branch.branch_name}</option>)}</select></label>
+              <label className="grid gap-1.5 text-sm font-semibold">Assigned area<select value={riderAreaId} onChange={event => setRiderAreaId(event.target.value)} required disabled={!riderBranchId} className={field}><option value="">{riderBranchId ? 'Choose an active area' : 'Choose a branch first'}</option>{areas.filter(area => area.city_id === account.cityId && area.branch_ids.includes(riderBranchId)).map(area => <option key={area.area_id} value={area.area_id}>{area.area_name}</option>)}</select></label>
+              <p className="rounded-xl bg-[#f2f8ef] p-3 text-sm font-normal text-[#536455] sm:col-span-2">A Rider can receive tasks only for this branch and area.</p>
+            </> : <p className="rounded-xl bg-[#f2f8ef] p-3 text-sm font-normal text-[#536455] sm:col-span-2">Rider assignments can be changed by a City Manager.</p>}
           </>}
         </fieldset>
         {error && <p role="alert" className="rounded-xl bg-[#fbeceb] p-3 text-sm text-[#913a34]">{error}</p>}

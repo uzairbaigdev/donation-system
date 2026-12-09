@@ -9,7 +9,7 @@ const taskTypes = ["Scheduled Collection", "Box Verification", "Follow-up Visit"
 async function handlePOST(request: Request) {
   const session = await getOperationsSession();
   if (!session) return Response.json({ error: "Sign in to assign a rider." }, { status: 401 });
-  if (!['admin', 'city_manager'].includes(session.role) || !session.cityId) return Response.json({ error: "A city-scoped operational account is required." }, { status: 403 });
+  if (session.role !== 'city_manager' || !session.cityId) return Response.json({ error: "Only Branch Admins can assign Rider tasks." }, { status: 403 });
   if (!hasValidRequestOrigin(request)) return Response.json({ error: "Invalid request origin." }, { status: 403 });
 
   let input: unknown;
@@ -34,8 +34,8 @@ async function handlePOST(request: Request) {
   const client = await getDatabasePool().connect();
   try {
     await client.query("BEGIN");
-    const riderResult = await client.query<{ rider_id: string; city_id: string }>(`
-      SELECT rider.rider_id, account.city_id
+    const riderResult = await client.query<{ rider_id: string; city_id: string; branch_id: string | null }>(`
+      SELECT rider.rider_id, account.city_id, account.branch_id
       FROM riders rider JOIN team_members account USING (team_id)
       WHERE rider.rider_id = $1 AND rider.employment_status = 'Active'
         AND account.account_status = 'active' AND account.deleted_at IS NULL
@@ -67,6 +67,25 @@ async function handlePOST(request: Request) {
     if (box.box_status !== "Active" && taskType === "Scheduled Collection") {
       await client.query("ROLLBACK");
       return Response.json({ error: "Collection tasks can only be assigned to active boxes." }, { status: 409 });
+    }
+    const assignmentScope = await client.query(`
+      SELECT 1
+      FROM donation_boxes box
+      JOIN branch_box_assignments box_branch ON box_branch.box_id = box.box_id
+        AND box_branch.city_id = box.city_id AND box_branch.branch_id = $3
+      JOIN managed_areas area ON area.city_id = box.city_id
+        AND LOWER(TRIM(area.area_name)) = LOWER(TRIM(box.area)) AND area.status = 'active'
+      JOIN rider_area_assignments rider_area ON rider_area.rider_id = $1
+        AND rider_area.area_id = area.area_id AND rider_area.city_id = box.city_id
+      WHERE box.box_id = $2 AND box.city_id = $4
+        AND (area.branch_id = box_branch.branch_id OR EXISTS (
+          SELECT 1 FROM area_branch_assignments mapping WHERE mapping.area_id = area.area_id
+            AND mapping.city_id = area.city_id AND mapping.branch_id = box_branch.branch_id
+        ))
+    `, [riderId, boxId, rider.branch_id, rider.city_id]);
+    if (!assignmentScope.rowCount) {
+      await client.query("ROLLBACK");
+      return Response.json({ error: "The donation box is outside this Rider's assigned branch and area." }, { status: 400 });
     }
 
     const taskResult = await client.query<{ task_id: string }>(`

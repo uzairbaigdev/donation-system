@@ -6,10 +6,54 @@ import { fetchResponse } from '@/lib/client-request';
 import type { DataRecord } from '@/lib/dashboard-types';
 import { CASH_DENOMINATIONS, COLLECTION_STEPS, countCash, getCollectionStage, type CashCounts, type CashKey } from '@/lib/rider-workflow';
 import { formatCompactNumber } from '@/lib/number-format';
+import { getInquiryRouteMapCoordinates } from '@/lib/inquiry-route-map-data';
 
 const money = (value: number) => `PKR ${formatCompactNumber(value)}`;
 const button = 'rounded-xl bg-[#276431] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50';
 const secondary = 'rounded-xl border border-[#dce8dc] px-4 py-3 text-sm font-semibold disabled:opacity-50';
+const GOOGLE_MAPS_STOPS_PER_LINK = 5;
+
+type RiderRouteStop = { box_id: string; latitude: number | string | null; longitude: number | string | null; location_description?: string | null };
+
+function readRouteStops(value: unknown): RiderRouteStop[] {
+  try {
+    const parsed: unknown = typeof value === 'string' ? JSON.parse(value) : value;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((stop): stop is RiderRouteStop => typeof stop === 'object' && stop !== null
+      && 'box_id' in stop && typeof stop.box_id === 'string'
+      && 'latitude' in stop && 'longitude' in stop);
+  } catch {
+    return [];
+  }
+}
+
+function buildRiderRouteLinks(stops: RiderRouteStop[]) {
+  const locatedPoints = stops.map(stop => getInquiryRouteMapCoordinates(stop.latitude, stop.longitude));
+  if (!stops.length || locatedPoints.some(point => point === null)) return [];
+  const points = locatedPoints as [number, number][];
+  const links: Array<{ start: number; end: number; url: string }> = [];
+  if (stops.length === 1) {
+    const point = points[0]!;
+    const params = new URLSearchParams({ api: '1', destination: `${point[1]},${point[0]}`, travelmode: 'driving' });
+    return [{ start: 1, end: 1, url: `https://www.google.com/maps/dir/?${params.toString()}` }];
+  }
+  for (let offset = 0; offset < stops.length - 1; offset += GOOGLE_MAPS_STOPS_PER_LINK - 1) {
+    const end = Math.min(offset + GOOGLE_MAPS_STOPS_PER_LINK, stops.length);
+    const legPoints = points.slice(offset, end);
+    const origin = legPoints[0]!;
+    const destination = legPoints.at(-1)!;
+    const params = new URLSearchParams({
+      api: '1',
+      origin: `${origin[1]},${origin[0]}`,
+      destination: `${destination[1]},${destination[0]}`,
+      travelmode: 'driving',
+    });
+    const waypoints = legPoints.slice(1, -1).map(point => `${point[1]},${point[0]}`);
+    if (waypoints.length) params.set('waypoints', waypoints.join('|'));
+    links.push({ start: offset + 1, end, url: `https://www.google.com/maps/dir/?${params.toString()}` });
+  }
+  return links;
+}
 
 export default function RiderTaskActions({ tasks, canWork = true }: { tasks: DataRecord[]; canWork?: boolean }) {
   return <section className="grid gap-5" aria-label="Assigned rider tasks">
@@ -45,6 +89,9 @@ function RiderTaskCard({ task, canWork }: { task: DataRecord; canWork: boolean }
   const stepIndex = COLLECTION_STEPS.findIndex(step => step.key === stage);
   let events: { stage?: string; status?: string; at?: string }[] = [];
   try { events = JSON.parse(String(task.workflow_events || '[]')); } catch { /* Historical records may not have a timeline. */ }
+  const routeStops = task.route_id ? readRouteStops(task.route_stops) : [];
+  const routeLinks = buildRiderRouteLinks(routeStops);
+  const routeStopOrder = Number(task.route_stop_order);
 
   async function performRequest(body: object, operation: 'progress' | 'collection') {
     const submit=operation==='collection';
@@ -89,6 +136,25 @@ function RiderTaskCard({ task, canWork }: { task: DataRecord; canWork: boolean }
       {task.collected_amount_pkr != null && <p className="text-sm text-[#276431]">Collected {money(Number(task.collected_amount_pkr))} · {String(task.collection_status || 'Submitted')}</p>}
       <span className="rounded-full bg-[#edf5e8] px-3 py-1 text-xs font-bold text-[#276431]">{locallyClosed ? 'Completed' : skipped || closed ? status : isCollection ? COLLECTION_STEPS[stepIndex]?.label || status : status}</span>
     </header>
+    {task.route_id && <section aria-label="Assigned route" className="mx-5 mb-5 rounded-xl border border-[#cddfc7] bg-[#f7faf5] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wide text-[#276431]">Assigned route</p>
+          <p className="mt-1 text-sm font-bold text-[#203526]">{String(task.route_id)}{Number.isInteger(routeStopOrder) && routeStopOrder > 0 ? ` · Stop ${routeStopOrder}${routeStops.length ? ` of ${routeStops.length}` : ''}` : ''}</p>
+          <p className="mt-1 text-xs text-[#536455]">{task.route_area_name ? String(task.route_area_name) : String(task.area || 'Assigned area')}{task.route_branch_name ? ` · ${String(task.route_branch_name)}` : ''}{task.route_date ? ` · ${String(task.route_date).slice(0, 10)}` : ''}</p>
+        </div>
+        {routeLinks.map((link, index) => <a key={`${link.start}-${link.end}`} href={link.url} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center rounded-lg bg-[#276431] px-3 py-2 text-xs font-bold text-white hover:bg-[#1e5228]">{routeLinks.length > 1 ? `Open route ${index + 1} · stops ${link.start}–${link.end}` : 'Open route in Google Maps'} ↗</a>)}
+      </div>
+      {routeStops.length > 0 && <ol aria-label="Route stop order" className="mt-3 grid gap-1 sm:grid-cols-2">
+        {routeStops.map((stop, index) => <li key={`${String(task.route_id)}-${stop.box_id}`} className={`rounded-lg px-3 py-2 text-xs ${stop.box_id === String(task.box_id) ? 'bg-[#e5f1df] font-bold text-[#203526]' : 'bg-white text-[#536455]'}`}>
+          <span className="mr-2 text-[#276431]">{index + 1}.</span>{stop.box_id}{stop.box_id === String(task.box_id) ? ' · This task' : ''}
+          {stop.location_description && <small className="mt-0.5 block truncate font-normal text-[#718073]">{stop.location_description}</small>}
+        </li>)}
+      </ol>}
+      {routeStops.length === 0 && <p className="mt-2 text-xs text-amber-800">This task is linked to a route, but its stop details could not be loaded. Contact your team administrator.</p>}
+      {task.route_notes && <p className="mt-3 rounded-lg bg-white p-3 text-xs text-[#536455]"><b>Route instructions:</b> {String(task.route_notes)}</p>}
+      {!routeLinks.length && routeStops.length > 0 && <p className="mt-2 text-xs text-amber-800">Google Maps directions are unavailable because one or more route stops have no valid coordinates.</p>}
+    </section>}
     {isCollection && <ol aria-label="Collection progress" className="grid grid-cols-5 border-y border-[#e3ebe0] bg-[#f7faf5] px-2 py-4 sm:px-5">{COLLECTION_STEPS.map((step, index) => <li key={step.key} aria-current={!skipped && index === stepIndex ? 'step' : undefined} className="relative flex flex-col items-center gap-2 text-center">{index > 0 && <span aria-hidden="true" className={`absolute right-1/2 top-4 h-0.5 w-full ${index <= stepIndex || receipt ? 'bg-[#61bb46]' : 'bg-[#dce8dc]'}`}/>}<span className={`relative z-10 grid size-8 place-items-center rounded-full text-xs font-bold ${index <= stepIndex || receipt ? 'bg-[#276431] text-white' : 'bg-[#e4ebdf] text-[#718073]'}`}>{index < stepIndex || receipt ? '✓' : index + 1}</span><span className="text-[10px] font-semibold text-[#536455] sm:text-xs">{step.label}</span></li>)}</ol>}
     <div className="p-5">
       {message.error && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{message.error}</p>}

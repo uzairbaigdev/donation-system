@@ -15,7 +15,8 @@ type RiderProfile = {
   phone: string | null;
   city_id: string | null;
   city_name: string | null;
-  assigned_zone: string;
+  assigned_area: string | null;
+  branch_name: string | null;
   employment_status: string;
 };
 
@@ -35,10 +36,19 @@ export async function getRiderDashboard(userId: string) {
   const profileResult = await pool.query<RiderProfile>(`
     SELECT rider.rider_id, user_record.team_id, user_record.full_name,
       user_record.email, user_record.phone, user_record.city_id, city.city_name,
-      rider.assigned_zone, rider.employment_status
+      assigned_area.area_name AS assigned_area, branch.branch_name, rider.employment_status
     FROM riders rider
     JOIN team_members user_record ON user_record.team_id = rider.team_id
     LEFT JOIN cities city ON city.city_id = user_record.city_id
+    LEFT JOIN branches branch ON branch.branch_id = user_record.branch_id AND branch.city_id = user_record.city_id
+    LEFT JOIN LATERAL (
+      SELECT area.area_name
+      FROM rider_area_assignments assignment
+      JOIN managed_areas area ON area.area_id = assignment.area_id AND area.city_id = assignment.city_id
+      WHERE assignment.rider_id = rider.rider_id
+      ORDER BY assignment.assigned_at DESC
+      LIMIT 1
+    ) assigned_area ON TRUE
     WHERE rider.team_id = $1
     LIMIT 1
   `, [userId]);
@@ -51,6 +61,11 @@ export async function getRiderDashboard(userId: string) {
         task.completion_time,
         TO_CHAR(task.completed_at AT TIME ZONE 'Asia/Karachi','YYYY-MM-DD HH24:MI') AS completed_at,
         task.workflow_stage, task.workflow_events::text, task.notes,
+        task.route_id, task.route_stop_order,
+        route.route_date::text AS route_date, route.route_notes,
+        route.area_id AS route_area_id, route_area.area_name AS route_area_name,
+        route.branch_id AS route_branch_id, route_branch.branch_name AS route_branch_name,
+        COALESCE(route_stops.stops, '[]'::jsonb)::text AS route_stops,
         submitted_collection.collection_id, submitted_collection.collection_amount_pkr::float8 AS collected_amount_pkr,
         submitted_collection.collection_status,
         box.box_id, box.qr_code, box.area,
@@ -60,6 +75,19 @@ export async function getRiderDashboard(userId: string) {
       JOIN donation_boxes box ON box.box_id = task.box_id
       JOIN cities city ON city.city_id = box.city_id
       LEFT JOIN partners partner ON partner.partner_id = box.partner_id
+      LEFT JOIN rider_routes route ON route.route_id = task.route_id AND route.rider_id = task.rider_id
+      LEFT JOIN managed_areas route_area ON route_area.area_id = route.area_id AND route_area.city_id = route.city_id
+      LEFT JOIN branches route_branch ON route_branch.branch_id = route.branch_id AND route_branch.city_id = route.city_id
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object(
+          'box_id', route_box.box_id,
+          'latitude', route_box.latitude::float8,
+          'longitude', route_box.longitude::float8,
+          'location_description', route_box.location_description
+        ) ORDER BY route_stop.stop_order) AS stops
+        FROM jsonb_array_elements_text(route.box_ids) WITH ORDINALITY AS route_stop(box_id, stop_order)
+        JOIN donation_boxes route_box ON route_box.box_id = route_stop.box_id
+      ) route_stops ON TRUE
       LEFT JOIN LATERAL (
         SELECT submission.collection_id FROM (
           SELECT event.value->>'collection_id' AS collection_id,(event.value->>'at')::timestamptz AS submitted_at

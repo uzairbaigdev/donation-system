@@ -38,6 +38,7 @@
     "migrate:area-branches": "node scripts/migrate-area-branch-assignments.mjs",
     "migrate:multi-branch-team-assignments": "node scripts/migrate-multi-branch-team-assignments.mjs",
     "migrate:rider-city-scope": "node scripts/migrate-rider-city-scope.mjs",
+    "migrate:rider-branch-area-scope": "node scripts/migrate-rider-branch-area-scope.mjs",
     "migrate:landing-demo-data": "node scripts/migrate-landing-demo-data.mjs",
     "migrate:public-leaderboard-demo": "node scripts/migrate-public-leaderboard-demo.mjs",
     "migrate:inquiry-route-planner": "node scripts/migrate-inquiry-route-planner.mjs",

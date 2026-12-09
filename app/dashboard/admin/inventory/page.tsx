@@ -5,15 +5,19 @@ import PageHeading from "@/components/dashboard/page-heading";
 import RecordExplorer from "@/components/dashboard/record-explorer";
 import { getAdminRecords } from "../admin-data";
 import {getInventoryReports} from '@/lib/inventory-reports';
+import { getDonationBoxPageData } from '@/lib/donation-boxes';
 import type {InventoryFilters} from '@/lib/inventory-reports';
 import ReportedBoxInventory from '@/components/dashboard/reported-box-inventory';
 import { formatCompactNumber } from '@/lib/number-format';
 
 export default async function AdminBoxesPage({searchParams}:{searchParams:Promise<InventoryFilters>}) {
   await connection();
-  const { cityId, role, records } = await getAdminRecords(["cities", "donationBoxes", "boxStatusHistory", "partners", "users", "riders"] as const);
+  const { cityId, role, records } = await getAdminRecords(["cities", "donationBoxes", "boxStatusHistory"] as const);
   if (!cityId || !records) return <PageHeading eyebrow="City Admin workspace" title="Donation Boxes" description="A Super Admin must assign a city to your account before city records are available."/>;
-  const reports=await getInventoryReports(await searchParams,{network:false,cityId});
+  const [reports, boxFormData]=await Promise.all([
+    getInventoryReports(await searchParams,{network:false,cityId}),
+    getDonationBoxPageData(cityId, null),
+  ]);
   const base=role==='admin'?'/dashboard/admin':'/dashboard/manager';
 
   const boxes = records.donationBoxes;
@@ -22,7 +26,7 @@ export default async function AdminBoxesPage({searchParams}:{searchParams:Promis
   return <>
     <PageHeading eyebrow="Box management" title="Donation Boxes" description="Register boxes and manage city-scoped inventory and status history."/>
     <ReportedBoxInventory {...reports} base={base} network={false}/>
-    {role === "admin" && <BoxRegistrationForm fixedCityId={cityId} cities={records.cities} partners={records.partners} users={records.users} riders={records.riders}/>}
+    {role === "admin" && <BoxRegistrationForm fixedCityId={cityId} cities={records.cities} {...boxFormData}/>}
     <MetricGrid items={[
       { label: "Registered boxes", value: formatCompactNumber(boxes.length), note: "Assigned city", icon: "box", tone: "blue" },
       { label: "Active boxes", value: formatCompactNumber(active), note: "Currently active", icon: "check", tone: "green" },

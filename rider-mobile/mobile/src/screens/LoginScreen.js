@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Image, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import saylaniLogo from '../../assets/saylani-logo.png';
 import { AppButton, Surface, TextField } from '../components/ui';
 import Icon from '../components/Icon';
 import { colors, page, radii } from '../theme';
@@ -11,8 +12,6 @@ export default function LoginScreen({ onSignIn, privacyPolicyUrl = privacyUrl, i
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(initialError);
-
-  useEffect(() => { if (initialError) setError(initialError); }, [initialError]);
 
   const submit = async () => {
     if (!email.trim() || !password) {
@@ -35,7 +34,7 @@ export default function LoginScreen({ onSignIn, privacyPolicyUrl = privacyUrl, i
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.content}>
           <View style={styles.brandArea}>
-            <Image source={require('../../assets/saylani-logo.png')} style={styles.logo} resizeMode="contain" accessibilityLabel="Saylani" />
+            <Image source={saylaniLogo} style={styles.logo} resizeMode="contain" accessibilityLabel="Saylani" alt="Saylani logo" />
             <View style={styles.brandAccent} />
             <Text style={styles.eyebrow}>FIELD OPERATIONS</Text>
             <Text style={styles.headline}>Welcome back</Text>

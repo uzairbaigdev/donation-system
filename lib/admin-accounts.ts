@@ -27,7 +27,7 @@ export type TeamAccount = {
 };
 
 export type TeamBranchOption = { branch_id: string; city_id: string; branch_name: string; area_names?: string[] };
-export type TeamAreaOption = { area_id: string; city_id: string; area_name: string };
+export type TeamAreaOption = { area_id: string; city_id: string; area_name: string; branch_ids: string[] };
 
 export async function listActiveTeamBranches(cityId?: string | null): Promise<TeamBranchOption[]> {
   const result = await getDatabasePool().query<TeamBranchOption>(
@@ -39,10 +39,19 @@ export async function listActiveTeamBranches(cityId?: string | null): Promise<Te
 
 export async function listActiveTeamAreas(cityId?: string | null, branchId?: string | null): Promise<TeamAreaOption[]> {
   const result = await getDatabasePool().query<TeamAreaOption>(
-    `SELECT area_id, city_id, area_name FROM managed_areas
-     WHERE status = 'active' AND ($1::text IS NULL OR city_id = $1)
-       AND ($2::text IS NULL OR branch_id = $2)
-     ORDER BY area_name`,
+    `SELECT area.area_id, area.city_id, area.area_name,
+       ARRAY(SELECT DISTINCT eligible.branch_id FROM (
+         SELECT area.branch_id WHERE area.branch_id IS NOT NULL
+         UNION ALL SELECT mapping.branch_id FROM area_branch_assignments mapping
+           WHERE mapping.area_id = area.area_id AND mapping.city_id = area.city_id
+       ) eligible ORDER BY eligible.branch_id) AS branch_ids
+     FROM managed_areas area
+     WHERE area.status = 'active' AND ($1::text IS NULL OR area.city_id = $1)
+       AND ($2::text IS NULL OR area.branch_id = $2 OR EXISTS (
+         SELECT 1 FROM area_branch_assignments mapping WHERE mapping.area_id = area.area_id
+           AND mapping.city_id = area.city_id AND mapping.branch_id = $2
+       ))
+     ORDER BY area.area_name`,
     [cityId ?? null, branchId ?? null],
   );
   return result.rows;
@@ -64,6 +73,9 @@ export async function listTeamAccounts(session: UserSession): Promise<TeamAccoun
     filter += ` AND u.city_id = $${parameters.length}`;
     if (session.role === "admin") {
       filter += " AND r.role_key IN ('city_manager', 'branch_admin', 'inquiry_officer', 'rider')";
+    } else if (session.role === "city_manager") {
+      filter += " AND r.role_key IN ('city_manager', 'branch_admin', 'inquiry_officer', 'rider') AND u.team_id <> $2";
+      parameters.push(session.userId);
     } else if (session.role === "inquiry_officer") {
       parameters.push(session.userId);
       const inquiryParam = `$${parameters.length}`;
@@ -108,13 +120,13 @@ export async function listTeamAccounts(session: UserSession): Promise<TeamAccoun
     team_id: string; full_name: string; email: string; phone: string; role_key: TeamRole;
     city_id: string | null; city_name: string | null;
     branch_id: string | null; branch_name: string | null;
-    assigned_zone: string | null; account_status: TeamAccount["accountStatus"];
+    account_status: TeamAccount["accountStatus"];
     employment_status: TeamAccount["employmentStatus"];
     assigned_area_ids: string[] | null; assigned_areas: string[] | null; created_at: Date | null;
   }>(`
     SELECT u.team_id, u.full_name, u.email, u.phone, u.account_status,
       CASE r.role_key WHEN 'city_admin' THEN 'admin' WHEN 'branch_admin' THEN 'city_manager' ELSE r.role_key END AS role_key, u.city_id, city.city_name,
-      rider.assigned_zone, rider.employment_status, u.created_at,
+      rider.employment_status, u.created_at,
       '{}'::text[] AS assigned_area_ids,
       '{}'::text[] AS assigned_areas
     FROM team_members u
@@ -181,11 +193,11 @@ export async function listTeamAccounts(session: UserSession): Promise<TeamAccoun
   return result.rows.map((row) => ({
     id: row.team_id, name: row.full_name, email: row.email, phone: row.phone,
     role: getTeamRoleLabel(row.role_key), cityId: row.city_id, cityName: row.city_name,
-    branchId: row.role_key === "rider" ? null : (branchByTeam.get(row.team_id)?.branchId ?? null),
-    branchName: row.role_key === "rider" ? null : (branchByTeam.get(row.team_id)?.branchName ?? null),
-    zone: row.assigned_zone,
-    assignedAreaIds: row.role_key === "rider" ? [] : (areasByTeam.get(row.team_id)?.ids ?? []),
-    assignedAreas: row.role_key === "rider" ? [] : (areasByTeam.get(row.team_id)?.names ?? []),
+    branchId: branchByTeam.get(row.team_id)?.branchId ?? null,
+    branchName: branchByTeam.get(row.team_id)?.branchName ?? null,
+    zone: null,
+    assignedAreaIds: areasByTeam.get(row.team_id)?.ids ?? [],
+    assignedAreas: areasByTeam.get(row.team_id)?.names ?? [],
     accountStatus: row.account_status,
     employmentStatus: row.employment_status, createdAt: row.created_at?.toISOString() ?? null,
   }));
@@ -259,7 +271,7 @@ export async function softDeleteTeamAccount(input: {
   }
 }
 
-export async function updateTeamAccount(input:{userId:string;name:string;email:string;phone:string;accountStatus:TeamAccount['accountStatus'];assignedZone:string;employmentStatus:string;actor:UserSession}):Promise<TeamAccount> {
+export async function updateTeamAccount(input:{userId:string;name:string;email:string;phone:string;accountStatus:TeamAccount['accountStatus'];employmentStatus:string;riderBranchId?:string;riderAreaId?:string;actor:UserSession}):Promise<TeamAccount> {
   if(input.userId===input.actor.userId || !editableRoles[input.actor.role].length) throw new TeamAccountDeleteError('You cannot edit this account.',403);
   const client=await getDatabasePool().connect();
   try {
@@ -271,11 +283,25 @@ export async function updateTeamAccount(input:{userId:string;name:string;email:s
     if(role==='rider'&&!['Active','Inactive'].includes(input.employmentStatus)) throw new TeamAccountDeleteError('Choose a valid employment status.',400);
     await client.query(`UPDATE team_members SET full_name=$2,email=$3,phone=$4,account_status=$5 WHERE team_id=$1`,[input.userId,input.name,input.email,input.phone,input.accountStatus]);
     if(role==='rider') {
-      const updated=await client.query("UPDATE riders SET assigned_zone='Citywide',employment_status=$2 WHERE team_id=$1",[input.userId,input.employmentStatus]);
+      const updated=await client.query("UPDATE riders SET name=$2, employment_status=$3 WHERE team_id=$1",[input.userId,input.name,input.employmentStatus]);
       if(updated.rowCount!==1) throw new TeamAccountDeleteError('Rider profile is missing. Contact your administrator.',409);
-      await client.query("UPDATE team_members SET branch_id = NULL, assigned_branch = NULL WHERE team_id = $1", [input.userId]);
-      await client.query("DELETE FROM team_member_branch_assignments WHERE team_id = $1", [input.userId]);
-      await client.query("DELETE FROM rider_area_assignments WHERE rider_id = (SELECT rider_id FROM riders WHERE team_id = $1)", [input.userId]);
+      if(input.riderBranchId || input.riderAreaId) {
+        if(input.actor.role!=='city_manager'||!input.riderBranchId||!input.riderAreaId) throw new TeamAccountDeleteError('Only a City Manager can assign a Rider to a branch and area.',403);
+        const scope=await client.query<{area_name:string;branch_name:string}>(`SELECT area.area_name, branch.branch_name FROM branches branch
+          JOIN managed_areas area ON area.city_id=branch.city_id AND area.area_id=$3 AND area.status='active'
+          WHERE branch.branch_id=$1 AND branch.city_id=$2 AND branch.status='active'
+            AND (area.branch_id=branch.branch_id OR EXISTS (SELECT 1 FROM area_branch_assignments mapping
+              WHERE mapping.area_id=area.area_id AND mapping.city_id=area.city_id AND mapping.branch_id=branch.branch_id))`,[input.riderBranchId,target.city_id,input.riderAreaId]);
+        if(!scope.rows[0]) throw new TeamAccountDeleteError('Choose an active area assigned to the selected branch in this city.',400);
+        await client.query(`UPDATE team_members member SET branch_id=$2, assigned_branch=branch.branch_name
+          FROM branches branch WHERE member.team_id=$1 AND branch.branch_id=$2 AND branch.city_id=member.city_id`,[input.userId,input.riderBranchId]);
+        await client.query(`UPDATE riders SET assigned_area=$2, "assigned-branch"=$3 WHERE team_id=$1`,[input.userId,scope.rows[0].area_name,scope.rows[0].branch_name]);
+        await client.query('DELETE FROM rider_area_assignments WHERE rider_id=(SELECT rider_id FROM riders WHERE team_id=$1)',[input.userId]);
+        const assignment=await client.query(`INSERT INTO rider_area_assignments(rider_id,area_id,city_id,assigned_by_team_id)
+          SELECT rider.rider_id,area.area_id,area.city_id,$3 FROM riders rider JOIN managed_areas area
+            ON area.area_id=$2 AND area.city_id=$4 AND area.status='active' WHERE rider.team_id=$1`,[input.userId,input.riderAreaId,input.actor.userId,target.city_id]);
+        if(assignment.rowCount!==1) throw new TeamAccountDeleteError('Could not save the Rider area assignment.',409);
+      }
     }
     await client.query('COMMIT');
   } catch(error) {await client.query('ROLLBACK');throw error;} finally {client.release();}
@@ -340,13 +366,15 @@ export async function isCurrentLoginSession(session: UserSession): Promise<boole
 export async function createTeamAccount(input: {
   name: string; email: string; phone: string; passwordHash: string; role: TeamRole;
   cityId: string; accountStatus: TeamAccount["accountStatus"];
-  assignedZone?: string; employmentStatus?: "Active" | "Inactive"; assignedAreaIds?: string[]; assignedAreaSlugs?: string[]; branchIds?: string[]; assignedBranchNames?: string[]; assignedByTeamId?: string;
+  employmentStatus?: "Active" | "Inactive"; assignedAreaIds?: string[]; assignedAreaSlugs?: string[]; branchIds?: string[]; assignedBranchNames?: string[]; riderBranchId?: string; riderAreaId?: string; assignedByTeamId?: string;
 }): Promise<TeamAccount> {
   const pool = getDatabasePool();
   const isRider = input.role === "rider";
   const branchIds = input.role === "city_manager" ? [...new Set(input.branchIds ?? [])] : [];
   const branchNames = input.assignedBranchNames ?? [];
-  let effectiveAreaIds = input.role === "inquiry_officer" ? [...new Set(input.assignedAreaIds ?? [])] : [];
+  let effectiveAreaIds = input.role === "inquiry_officer" ? [...new Set(input.assignedAreaIds ?? [])] : isRider && input.riderAreaId ? [input.riderAreaId] : [];
+  const accountBranchId = isRider ? input.riderBranchId ?? null : branchIds[0] ?? null;
+  const accountBranchName = isRider ? null : branchNames[0] ?? null;
   const client = isRider || input.role === "city_manager" || input.role === "inquiry_officer" ? await pool.connect() : null;
   try {
     if (client) await client.query("BEGIN");
@@ -365,7 +393,7 @@ export async function createTeamAccount(input: {
         (SELECT city_name FROM cities WHERE city_id = $4) AS city_name,
         (SELECT branch_name FROM branches WHERE branch_id = $9) AS branch_name
     `, [input.name, input.email.toLowerCase(), input.phone, input.cityId, isRider ? 'rider' : input.role, input.accountStatus, input.passwordHash,
-      input.role === 'admin' ? 'city_admin' : input.role === 'city_manager' ? 'branch_admin' : input.role === 'inquiry_officer' ? 'inquiry_officer' : 'rider', branchIds[0] ?? null, branchNames[0] ?? null]);
+      input.role === 'admin' ? 'city_admin' : input.role === 'city_manager' ? 'branch_admin' : input.role === 'inquiry_officer' ? 'inquiry_officer' : 'rider', accountBranchId, accountBranchName]);
     const account = result.rows[0];
     if (!account) throw new Error("Account could not be created. Check that the selected role and city exist.");
     if (input.role === "inquiry_officer" && input.assignedAreaSlugs?.length) {
@@ -396,7 +424,7 @@ export async function createTeamAccount(input: {
     }
     if (branchIds.length) {
       if (branchIds.length !== branchNames.length || branchNames.some(name => name.length > 120) || !input.assignedByTeamId) {
-        throw new Error("Choose a valid branch for this Branch Admin account.");
+        throw new Error("Choose valid branches for this City Manager account.");
       }
       const assignments = await client!.query(`
         INSERT INTO team_member_branch_assignments (team_id, city_id, branch_id, assigned_by_team_id)
@@ -407,10 +435,33 @@ export async function createTeamAccount(input: {
       if (assignments.rowCount !== branchIds.length) throw new Error("Choose active branches in the account's city.");
     }
     if (isRider) {
+      if (!client || !input.assignedByTeamId || !input.riderBranchId || !input.riderAreaId) {
+        throw new Error("Choose an active branch and area for this Rider.");
+      }
+      const scope = await client.query<{area_name:string;branch_name:string}>(`
+        SELECT area.area_name, branch.branch_name FROM branches branch
+        JOIN managed_areas area ON area.city_id = branch.city_id AND area.area_id = $3
+          AND area.status = 'active'
+        WHERE branch.branch_id = $1 AND branch.city_id = $2 AND branch.status = 'active'
+          AND (area.branch_id = branch.branch_id OR EXISTS (
+            SELECT 1 FROM area_branch_assignments mapping
+            WHERE mapping.area_id = area.area_id AND mapping.city_id = area.city_id
+              AND mapping.branch_id = branch.branch_id
+          ))
+      `, [input.riderBranchId, input.cityId, input.riderAreaId]);
+      if (scope.rowCount !== 1) throw new Error("Choose an active area assigned to the selected branch in this city.");
       await client!.query(`
-        INSERT INTO riders (team_id, employment_status, assigned_zone)
-        VALUES ($1, $2, $3)
-      `, [account.team_id, input.employmentStatus, 'Citywide']);
+        INSERT INTO riders (team_id, name, employment_status, assigned_area, "assigned-branch")
+        VALUES ($1, $2, $3, $4, $5)
+      `, [account.team_id, account.full_name, input.employmentStatus, scope.rows[0].area_name, scope.rows[0].branch_name]);
+      const areaAssignment = await client.query(`
+        INSERT INTO rider_area_assignments (rider_id, area_id, city_id, assigned_by_team_id)
+        SELECT rider.rider_id, area.area_id, area.city_id, $3
+        FROM riders rider JOIN managed_areas area ON area.area_id = $2 AND area.city_id = $4
+          AND area.status = 'active'
+        WHERE rider.team_id = $1
+      `, [account.team_id, input.riderAreaId, input.assignedByTeamId, input.cityId]);
+      if (areaAssignment.rowCount !== 1) throw new Error("Could not save the Rider's area assignment.");
     }
     if (input.role === "inquiry_officer") {
       const areaIds = effectiveAreaIds;
@@ -429,8 +480,8 @@ export async function createTeamAccount(input: {
     return {
       id: account.team_id, name: account.full_name, email: account.email, phone: account.phone,
       role: getTeamRoleLabel(account.role_key), cityId: account.city_id, cityName: account.city_name,
-      branchId: isRider ? null : account.branch_id, branchName: isRider ? null : branchNames.join(", ") || null,
-      zone: isRider ? "Citywide" : null,
+      branchId: account.branch_id, branchName: isRider ? account.branch_name : branchNames.join(", ") || null,
+      zone: null,
       assignedAreaIds: effectiveAreaIds,
       assignedAreas: effectiveAreaIds.length ? (await pool.query<{ area_name: string }>('SELECT area_name FROM managed_areas WHERE area_id = ANY($1::text[]) ORDER BY area_name', [effectiveAreaIds])).rows.map(row => row.area_name) : [],
       accountStatus: account.account_status,

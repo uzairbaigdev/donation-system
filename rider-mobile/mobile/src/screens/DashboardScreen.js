@@ -1,5 +1,6 @@
 import React from 'react';
 import { Image, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import saylaniLogo from '../../assets/saylani-logo.png';
 import TaskCard from '../components/TaskCard';
 import Icon from '../components/Icon';
 import NotificationBell from '../components/NotificationBell';
@@ -34,7 +35,7 @@ export default function DashboardScreen({ state, tasks, collections, refreshing,
       showsVerticalScrollIndicator={false}>
       <View style={styles.page}>
         <View style={styles.header}>
-          <Image source={require('../../assets/saylani-logo.png')} style={styles.logo} resizeMode="contain" accessibilityLabel="Saylani" />
+          <Image source={saylaniLogo} style={styles.logo} resizeMode="contain" accessibilityLabel="Saylani" alt="Saylani logo" />
           <View style={styles.headerActions}>
             <NotificationBell count={unreadCount} onPress={onOpenNotifications} />
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Refresh dashboard" onPress={onRefresh} style={styles.refreshButton}>

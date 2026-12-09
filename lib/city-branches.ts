@@ -71,8 +71,10 @@ export async function getActiveTeamBranch(teamId: string, cityId: string): Promi
     SELECT branch.branch_id, branch.branch_name, branch.city_id
     FROM team_members member
     JOIN roles role ON role.role_id = member.role_id
-    LEFT JOIN team_member_branch_assignments assignment ON assignment.team_id = member.team_id
+    LEFT JOIN team_member_branch_assignments assignment
+      ON assignment.team_id = member.team_id AND assignment.city_id = member.city_id
     JOIN branches branch ON branch.branch_id = COALESCE(member.branch_id, assignment.branch_id)
+      AND branch.city_id = member.city_id
     WHERE member.team_id = $1 AND member.city_id = $2
       AND member.identity_type = 'login_account'
       AND member.account_status = 'active' AND member.deleted_at IS NULL

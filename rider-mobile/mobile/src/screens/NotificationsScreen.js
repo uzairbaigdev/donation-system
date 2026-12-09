@@ -20,10 +20,12 @@ function eventIcon(eventType) {
 export default function NotificationsScreen({ token, onOpenTask, onUnreadCountChange, deliveryNotice, canOpenSettings, paused = false }) {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [loadState, setLoadState] = useState({ key: '', loading: true });
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
+  const requestKey = `${paused ? 'paused' : 'active'}:${token || ''}`;
+  const loading = !paused && (loadState.key !== requestKey || loadState.loading);
 
   const load = useCallback(async () => {
     if (paused) return;
@@ -35,16 +37,18 @@ export default function NotificationsScreen({ token, onOpenTask, onUnreadCountCh
   }, [paused, token, onUnreadCountChange]);
 
   useEffect(() => {
-    if (paused) {
-      setNotifications([]);
-      setUnreadCount(0);
-      onUnreadCountChange(0);
-      setLoading(false);
-      setError('');
-      return undefined;
-    }
     let mounted = true;
-    setLoading(true);
+    if (paused) {
+      Promise.resolve().then(() => {
+        if (!mounted) return;
+        setNotifications([]);
+        setUnreadCount(0);
+        onUnreadCountChange(0);
+        setError('');
+        setLoadState({ key: requestKey, loading: false });
+      });
+      return () => { mounted = false; };
+    }
     request('/api/notifications', token)
       .then((result) => {
         if (!mounted) return;
@@ -54,9 +58,9 @@ export default function NotificationsScreen({ token, onOpenTask, onUnreadCountCh
         setError('');
       })
       .catch((requestError) => { if (mounted) setError(requestError.message || 'Notifications could not be loaded. Try again.'); })
-      .finally(() => { if (mounted) setLoading(false); });
+      .finally(() => { if (mounted) setLoadState({ key: requestKey, loading: false }); });
     return () => { mounted = false; };
-  }, [paused, token, onUnreadCountChange]);
+  }, [paused, token, onUnreadCountChange, requestKey]);
 
   const refresh = async () => {
     setRefreshing(true);

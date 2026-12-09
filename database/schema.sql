@@ -245,8 +245,11 @@ CREATE SEQUENCE IF NOT EXISTS rider_id_seq;
 CREATE TABLE IF NOT EXISTS riders (
   rider_id VARCHAR(16) PRIMARY KEY DEFAULT ('RID-' || TO_CHAR(nextval('rider_id_seq'), 'FM000000')),
   team_id VARCHAR(40) NOT NULL UNIQUE REFERENCES team_members(team_id),
+  name TEXT,
   employment_status VARCHAR(24) NOT NULL,
-  assigned_zone VARCHAR(80) NOT NULL DEFAULT 'Citywide'
+  assigned_zone VARCHAR(120) NOT NULL DEFAULT 'Unassigned',
+  assigned_area TEXT,
+  "assigned-branch" TEXT
 );
 CREATE TABLE IF NOT EXISTS rider_area_assignments (
   rider_id VARCHAR(16) NOT NULL REFERENCES riders(rider_id) ON DELETE CASCADE,

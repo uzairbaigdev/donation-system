@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { AppButton, StatusBadge, Surface, TextField } from './ui';
 import Icon from './Icon';
@@ -53,15 +53,16 @@ export default function TaskCard({ task, token, reload, conditionEnabled, highli
   const [counts, setCounts] = useState({});
   const [visitNote, setVisitNote] = useState('');
   const [skipReason, setSkipReason] = useState('');
-  const [condition, setCondition] = useState(task.boxCondition || '');
-  const [conditionNote, setConditionNote] = useState(task.boxConditionNote || '');
+  const sourceCondition = task.boxCondition || '';
+  const sourceConditionNote = task.boxConditionNote || '';
+  const [conditionDraft, setConditionDraft] = useState(null);
+  const hasCurrentConditionDraft = conditionDraft?.taskId === task.id
+    && conditionDraft.sourceCondition === sourceCondition
+    && conditionDraft.sourceConditionNote === sourceConditionNote;
+  const condition = hasCurrentConditionDraft ? conditionDraft.condition : sourceCondition;
+  const conditionNote = hasCurrentConditionDraft ? conditionDraft.conditionNote : sourceConditionNote;
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(null);
-
-  useEffect(() => {
-    setCondition(task.boxCondition || '');
-    setConditionNote(task.boxConditionNote || '');
-  }, [task.boxCondition, task.boxConditionNote]);
 
   const collection = task.type === 'Scheduled Collection';
   const stage = Number(task.stage) || 0;
@@ -72,6 +73,14 @@ export default function TaskCard({ task, token, reload, conditionEnabled, highli
   }), [counts]);
   const nextLabel = collection ? ['On the way', 'Arrived', 'Start cash count'][Math.min(stage, 2)] : ['On the way', 'Arrived'][Math.min(stage, 1)];
   const nextStage = task.status === 'Skipped' ? stage : stage + 1;
+
+  const updateConditionDraft = (nextCondition, nextConditionNote) => setConditionDraft({
+    taskId: task.id,
+    sourceCondition,
+    sourceConditionNote,
+    condition: nextCondition,
+    conditionNote: nextConditionNote,
+  });
 
   const perform = async (path, body, success) => {
     setBusy(true);
@@ -136,7 +145,7 @@ export default function TaskCard({ task, token, reload, conditionEnabled, highli
                   accessibilityLabel={`${value}${done ? ', disabled because task is complete' : ''}`}
                   accessibilityState={{ selected, disabled: done || task.status !== 'In Progress' }}
                   disabled={done || task.status !== 'In Progress' || busy}
-                  onPress={() => setCondition(value)}
+                  onPress={() => updateConditionDraft(value, conditionNote)}
                   style={[styles.choice, selected && (isDamaged ? styles.choiceDamaged : styles.choiceFresh), (done || task.status !== 'In Progress') && styles.choiceDisabled]}>
                   <Icon name={isDamaged ? 'warning-outline' : 'checkmark-circle-outline'} size={18} color={selected ? '#FFFFFF' : (isDamaged ? colors.warning : colors.brand)} />
                   <Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>{value}</Text>
@@ -144,7 +153,7 @@ export default function TaskCard({ task, token, reload, conditionEnabled, highli
               );
             })}
           </View>
-          {condition === 'Damaged' ? <TextField label="Damage details" value={conditionNote} onChangeText={setConditionNote} placeholder="Describe the damage" maxLength={500} multiline editable={!done && task.status === 'In Progress' && !busy} /> : null}
+          {condition === 'Damaged' ? <TextField label="Damage details" value={conditionNote} onChangeText={(value) => updateConditionDraft(condition, value)} placeholder="Describe the damage" maxLength={500} multiline editable={!done && task.status === 'In Progress' && !busy} /> : null}
           {!done ? <AppButton title="Save condition" icon="save-outline" variant="outline" loading={busy} disabled={task.status !== 'In Progress' || !condition || (condition === 'Damaged' && !conditionNote.trim())} onPress={() => perform('condition', { conditionStatus: condition, conditionNote: condition === 'Damaged' ? conditionNote.trim() : '' }, 'Box condition saved.')} style={styles.actionButton} /> : null}
         </View>
       ) : null}

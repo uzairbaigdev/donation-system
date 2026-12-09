@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { revalidateTag } from "next/cache";
 import { withApiErrors } from "@/lib/api-errors";
 import { getDatabasePool } from "@/lib/db";
+import { getActiveTeamBranch } from "@/lib/city-branches";
 import { getOperationsSession, hasValidRequestOrigin } from "@/lib/operations-auth";
 
 const taskTypes = ["Scheduled Collection", "Box Verification", "Follow-up Visit"] as const;
@@ -9,9 +10,10 @@ const taskTypes = ["Scheduled Collection", "Box Verification", "Follow-up Visit"
 async function handlePOST(request: Request) {
   const session = await getOperationsSession();
   if (!session) return Response.json({ error: "Sign in to assign a route." }, { status: 401 });
-  if (session.role !== "inquiry_officer" || !session.cityId) {
-    return Response.json({ error: "Only Inquiry Officers can assign routes." }, { status: 403 });
+  if (!['inquiry_officer', 'city_manager'].includes(session.role) || !session.cityId) {
+    return Response.json({ error: "Route assignment access is required." }, { status: 403 });
   }
+  const isBranchAdmin = session.role === 'city_manager';
   if (!hasValidRequestOrigin(request)) return Response.json({ error: "Invalid request origin." }, { status: 403 });
 
   let input: unknown;
@@ -27,9 +29,13 @@ async function handlePOST(request: Request) {
   const boxIds = Array.isArray(body.boxIds) && body.boxIds.every((id): id is string => typeof id === "string")
     ? body.boxIds.map(id => id.trim())
     : [];
+  const assignedBranch = isBranchAdmin ? await getActiveTeamBranch(session.userId, session.cityId) : null;
 
   if (!areaId || areaId.length > 20 || !branchId || branchId.length > 16 || !riderId || riderId.length > 16) {
     return Response.json({ error: "Choose an assigned area, branch, and active rider." }, { status: 400 });
+  }
+  if (isBranchAdmin && (!assignedBranch || branchId !== assignedBranch.branchId)) {
+    return Response.json({ error: "You can only assign routes within your active branch." }, { status: 403 });
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(routeDate) || Number.isNaN(Date.parse(`${routeDate}T00:00:00.000Z`)) || new Date(`${routeDate}T00:00:00.000Z`).toISOString().slice(0, 10) !== routeDate) {
     return Response.json({ error: "Choose a valid route date." }, { status: 400 });
@@ -45,24 +51,38 @@ async function handlePOST(request: Request) {
   const client = await getDatabasePool().connect();
   try {
     await client.query("BEGIN");
-    const areaBranch = await client.query(`
-      SELECT area.area_id
-      FROM inquiry_area_assignments assignment
-      JOIN managed_areas area ON area.area_id = assignment.area_id AND area.city_id = assignment.city_id
-      JOIN branches branch ON branch.branch_id = $4 AND branch.city_id = assignment.city_id
-        AND branch.status = 'active'
-      WHERE assignment.team_id = $1 AND assignment.city_id = $2
-        AND assignment.area_id = $3 AND area.status = 'active'
-        AND (area.branch_id = branch.branch_id OR EXISTS (
-          SELECT 1 FROM area_branch_assignments area_branch
-          WHERE area_branch.area_id = area.area_id AND area_branch.city_id = area.city_id
-            AND area_branch.branch_id = branch.branch_id
-        ))
-      FOR SHARE OF area, branch
-    `, [session.userId, session.cityId, areaId, branchId]);
+    const areaBranch = isBranchAdmin
+      ? await client.query(`
+          SELECT area.area_id
+          FROM managed_areas area
+          JOIN branches branch ON branch.branch_id = $3 AND branch.city_id = area.city_id
+            AND branch.status = 'active'
+          WHERE area.area_id = $2 AND area.city_id = $1 AND area.status = 'active'
+            AND (area.branch_id = branch.branch_id OR EXISTS (
+              SELECT 1 FROM area_branch_assignments mapping
+              WHERE mapping.area_id = area.area_id AND mapping.city_id = area.city_id
+                AND mapping.branch_id = branch.branch_id
+            ))
+          FOR SHARE OF area, branch
+        `, [session.cityId, areaId, branchId])
+      : await client.query(`
+          SELECT area.area_id
+          FROM inquiry_area_assignments assignment
+          JOIN managed_areas area ON area.area_id = assignment.area_id AND area.city_id = assignment.city_id
+          JOIN branches branch ON branch.branch_id = $4 AND branch.city_id = assignment.city_id
+            AND branch.status = 'active'
+          WHERE assignment.team_id = $1 AND assignment.city_id = $2
+            AND assignment.area_id = $3 AND area.status = 'active'
+            AND (area.branch_id = branch.branch_id OR EXISTS (
+              SELECT 1 FROM area_branch_assignments area_branch
+              WHERE area_branch.area_id = area.area_id AND area_branch.city_id = area.city_id
+                AND area_branch.branch_id = branch.branch_id
+            ))
+          FOR SHARE OF area, branch
+        `, [session.userId, session.cityId, areaId, branchId]);
     if (!areaBranch.rowCount) {
       await client.query("ROLLBACK");
-      return Response.json({ error: "This branch is not under an active area assigned to you." }, { status: 403 });
+      return Response.json({ error: isBranchAdmin ? "This area is not assigned to your active branch." : "This branch is not under an active area assigned to you." }, { status: 403 });
     }
 
     const riderResult = await client.query(`
@@ -73,11 +93,15 @@ async function handlePOST(request: Request) {
       WHERE rider.rider_id = $1 AND rider.employment_status = 'Active'
         AND account.city_id = $2 AND account.account_status = 'active'
         AND account.deleted_at IS NULL AND account.identity_type = 'login_account'
+        AND account.branch_id = $4
+        AND EXISTS (SELECT 1 FROM rider_area_assignments assigned_area
+          WHERE assigned_area.rider_id = rider.rider_id AND assigned_area.city_id = $2
+            AND assigned_area.area_id = $3)
       FOR UPDATE OF rider
-    `, [riderId, session.cityId]);
+    `, [riderId, session.cityId, areaId, branchId]);
     if (!riderResult.rowCount) {
       await client.query("ROLLBACK");
-      return Response.json({ error: "Choose an active Rider assigned to your city." }, { status: 400 });
+      return Response.json({ error: "Choose an active Rider assigned to this branch and area." }, { status: 400 });
     }
 
     const boxResult = await client.query<{ box_id: string }>(`
@@ -87,9 +111,12 @@ async function handlePOST(request: Request) {
         AND box_branch.city_id = box.city_id AND box_branch.branch_id = $4
       JOIN managed_areas area ON area.area_id = $3 AND area.city_id = box.city_id
         AND area.status = 'active' AND LOWER(TRIM(area.area_name)) = LOWER(TRIM(box.area))
-      JOIN inquiry_area_assignments assignment ON assignment.area_id = area.area_id
-        AND assignment.city_id = area.city_id AND assignment.team_id = $1
       WHERE box.box_id = ANY($5::varchar[]) AND box.city_id = $2 AND box.box_status = 'Active'
+        AND ($1::varchar IS NULL OR EXISTS (
+          SELECT 1 FROM inquiry_area_assignments assignment
+          WHERE assignment.area_id = area.area_id AND assignment.city_id = area.city_id
+            AND assignment.team_id = $1
+        ))
         AND box.latitude IS NOT NULL AND box.longitude IS NOT NULL
         AND (area.branch_id = box_branch.branch_id OR EXISTS (
           SELECT 1 FROM area_branch_assignments area_branch
@@ -97,7 +124,7 @@ async function handlePOST(request: Request) {
             AND area_branch.branch_id = box_branch.branch_id
         ))
       FOR UPDATE OF box
-    `, [session.userId, session.cityId, areaId, branchId, boxIds]);
+    `, [isBranchAdmin ? null : session.userId, session.cityId, areaId, branchId, boxIds]);
     if (boxResult.rowCount !== boxIds.length || boxResult.rows.some(box => !boxIds.includes(box.box_id))) {
       await client.query("ROLLBACK");
       return Response.json({ error: "Every stop must be a mapped active box in your assigned area and selected branch." }, { status: 403 });
@@ -145,8 +172,17 @@ async function handlePOST(request: Request) {
     return Response.json({ routeId, assignedStops: boxIds.length }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
-    console.error("Could not assign Inquiry Officer route.", error);
-    return Response.json({ error: "The route could not be assigned." }, { status: 503 });
+    const databaseError = error as { code?: string; message?: string };
+    console.error("Could not assign Rider route.", { code: databaseError.code, message: databaseError.message });
+    if (databaseError.code === "42P01" || databaseError.code === "42703") {
+      return Response.json({ error: "The route database schema is not installed. Apply the inquiry route planner migration, then retry." }, { status: 503 });
+    }
+    const developmentDetail = process.env.NODE_ENV === "development" && databaseError.message
+      ? ` [${databaseError.code || "database error"}] ${databaseError.message}`
+      : "";
+    return Response.json({
+      error: `The route could not be assigned.${developmentDetail}`,
+    }, { status: 503 });
   } finally {
     client.release();
   }

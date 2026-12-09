@@ -1,5 +1,6 @@
 import React from 'react';
 import { Image, Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import appIcon from '../../assets/icon.png';
 import Icon from '../components/Icon';
 import NotificationBell from '../components/NotificationBell';
 import { AppButton, Surface } from '../components/ui';
@@ -37,7 +38,7 @@ export default function ProfileScreen({ profile, onSignOut, privacyPolicyUrl = p
       <View style={styles.securityNote}><Icon name="lock-closed-outline" size={18} color={colors.success} /><Text style={styles.securityText}>Your sign-in session is protected using secure device storage.</Text></View>
       {privacyPolicyUrl ? <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL(privacyPolicyUrl)} style={styles.privacyLink}><Icon name="document-text-outline" size={17} color={colors.brand} /><Text style={styles.privacyText}>Privacy policy</Text><Icon name="open-outline" size={15} color={colors.muted} /></TouchableOpacity> : null}
       <AppButton title="Sign out" icon="log-out-outline" variant="outline" onPress={onSignOut} style={styles.signOut} />
-      <View style={styles.branding}><Image source={require('../../assets/icon.png')} style={styles.brandIcon} /><Text style={styles.version}>Saylani Rider</Text></View>
+      <View style={styles.branding}><Image source={appIcon} style={styles.brandIcon} alt="" /><Text style={styles.version}>Saylani Rider</Text></View>
     </ScrollView>
   );
 }

@@ -13,20 +13,20 @@ export default function TasksScreen({ tasks, initialFilter = 'All', taskTypeFilt
   const [filter, setFilter] = useState(initialFilter);
   const scrollRef = useRef(null);
   const taskOffsets = useRef({});
+  const activeFilter = selectedTaskId ? 'All' : filter;
   useEffect(() => {
     if (!selectedTaskId) return;
-    if (filter !== 'All') { setFilter('All'); return; }
     const timer = setTimeout(() => {
       const offset = taskOffsets.current[selectedTaskId];
       if (typeof offset === 'number') scrollRef.current?.scrollTo({ y: Math.max(0, offset - 16), animated: true });
     }, 120);
     return () => clearTimeout(timer);
-  }, [filter, selectedTaskId, tasks]);
+  }, [selectedTaskId, tasks]);
   const visibleTasks = useMemo(() => {
     const orderedTasks = sortTasksNewestFirst(tasks);
-    const byStatus = filterTasks(orderedTasks, filter);
+    const byStatus = filterTasks(orderedTasks, activeFilter);
     return taskTypeFilter ? byStatus.filter((task) => task.type === taskTypeFilter) : byStatus;
-  }, [filter, tasks, taskTypeFilter]);
+  }, [activeFilter, tasks, taskTypeFilter]);
 
   return (
     <ScrollView ref={scrollRef} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} colors={[colors.brand]} />}>
@@ -38,8 +38,8 @@ export default function TasksScreen({ tasks, initialFilter = 'All', taskTypeFilt
         </View>
         <View accessibilityRole="tablist" style={styles.filters}>
           {FILTERS.map((value) => {
-            const selected = filter === value;
-            return <TouchableOpacity key={value} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => setFilter(value)} style={[styles.filter, selected && styles.filterSelected]}><Text style={[styles.filterText, selected && styles.filterTextSelected]}>{value}</Text></TouchableOpacity>;
+            const selected = activeFilter === value;
+            return <TouchableOpacity key={value} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => setFilter(selectedTaskId ? 'All' : value)} style={[styles.filter, selected && styles.filterSelected]}><Text style={[styles.filterText, selected && styles.filterTextSelected]}>{value}</Text></TouchableOpacity>;
           })}
         </View>
         {!conditionEnabled ? <Surface style={styles.featureNotice}><Icon name="information-circle-outline" size={19} color={colors.info} /><Text style={styles.featureNoticeText}>Box condition reporting is not enabled on this server yet. Contact your administrator.</Text></Surface> : null}

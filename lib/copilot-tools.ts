@@ -75,11 +75,15 @@ export function createCopilotTools(session: UserSession) {
         if (!includeInactive) filters.push("tm.account_status = 'active'", "rider.employment_status = 'Active'");
         const result = await getDatabasePool().query(`
           SELECT tm.team_id, tm.full_name, tm.email, tm.phone, tm.account_status,
-            rider.employment_status, rider.assigned_zone, city.city_name
+            rider.employment_status, city.city_name, branch.branch_name, assigned_area.area_name AS assigned_area
           FROM team_members tm
           JOIN roles role ON role.role_id = tm.role_id
           JOIN riders rider ON rider.team_id = tm.team_id
           LEFT JOIN cities city ON city.city_id = tm.city_id
+          LEFT JOIN branches branch ON branch.branch_id = tm.branch_id AND branch.city_id = tm.city_id
+          LEFT JOIN LATERAL (SELECT area.area_name FROM rider_area_assignments assignment
+            JOIN managed_areas area ON area.area_id = assignment.area_id AND area.city_id = assignment.city_id
+            WHERE assignment.rider_id = rider.rider_id ORDER BY assignment.assigned_at DESC LIMIT 1) assigned_area ON TRUE
           WHERE ${filters.join(" AND ")}
           ORDER BY city.city_name, tm.full_name
           LIMIT 500
@@ -87,10 +91,10 @@ export function createCopilotTools(session: UserSession) {
         return {
           kind: "table",
           title: "Riders",
-          columns: ["Name", "City", "Zone", "Employment status", "Account status"],
-          rows: result.rows.map((row) => [row.full_name, row.city_name, row.assigned_zone, row.employment_status, row.account_status]),
+          columns: ["Name", "City", "Assigned area", "Branch", "Employment status", "Account status"],
+          rows: result.rows.map((row) => [row.full_name, row.city_name, row.assigned_area, row.branch_name, row.employment_status, row.account_status]),
           total: result.rowCount ?? 0,
-          source: "team_members, riders, roles, cities",
+          source: "team_members, riders, roles, cities, branches, rider_area_assignments, managed_areas",
         };
       },
     }),

@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { InquiryPlannedRoute, InquiryRouteArea, InquiryRouteBox, InquiryRouteBranch, InquiryRouteDemoAnchor, InquiryRouteRider } from "@/lib/inquiry-routes";
 import { getInquiryRouteMapCoordinates } from "@/lib/inquiry-route-map-data";
@@ -44,6 +44,17 @@ function buildDemoBranches(area: InquiryRouteArea, anchors: InquiryRouteDemoAnch
 
 function makeGoogleMapsRouteLinks(boxes: InquiryRouteBox[]) {
   const links: Array<{ start: number; end: number; url: string }> = [];
+  if (boxes.length === 1) {
+    const coordinates = getInquiryRouteMapCoordinates(boxes[0].latitude, boxes[0].longitude);
+    if (!coordinates) return links;
+    const params = new URLSearchParams({
+      api: "1",
+      destination: `${coordinates[1]},${coordinates[0]}`,
+      travelmode: "driving",
+    });
+    links.push({ start: 1, end: 1, url: `https://www.google.com/maps/dir/?${params.toString()}` });
+    return links;
+  }
   if (boxes.length < 2) return links;
 
   for (let startIndex = 0; startIndex < boxes.length - 1; startIndex += GOOGLE_MAPS_MAX_STOPS_PER_LINK - 1) {
@@ -71,12 +82,12 @@ function makeGoogleMapsRouteLinks(boxes: InquiryRouteBox[]) {
   return links;
 }
 
-export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: InquiryRouteArea[]; initialRoutes: InquiryPlannedRoute[] }) {
+export default function InquiryRoutePlanner({ areas, initialRoutes, allowDemoPreview = true, teamPath = "/dashboard/inquiry/team", initialRiderId = "", initialAreaId = "", initialBranchId = "", hideRiderSelector = false }: { areas: InquiryRouteArea[]; initialRoutes: InquiryPlannedRoute[]; allowDemoPreview?: boolean; teamPath?: string; initialRiderId?: string; initialAreaId?: string; initialBranchId?: string; hideRiderSelector?: boolean }) {
   const router = useRouter();
   const optionsRequest = useRef(0);
-  const [areaId, setAreaId] = useState("");
-  const [branchId, setBranchId] = useState("");
-  const [riderId, setRiderId] = useState("");
+  const [areaId, setAreaId] = useState(initialAreaId);
+  const [branchId, setBranchId] = useState(initialBranchId);
+  const [riderId, setRiderId] = useState(initialRiderId);
   const [routeDate, setRouteDate] = useState("");
   const [taskType, setTaskType] = useState<(typeof taskTypes)[number]>(taskTypes[0]);
   const [notes, setNotes] = useState("");
@@ -89,7 +100,7 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
   const isGeneratedDemoBranch = selectedDemoBranch !== null;
   const isDemoBranch = isGeneratedDemoBranch || selectedDatabaseDemoBranch !== null;
   const [routes, setRoutes] = useState(initialRoutes);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(initialAreaId));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -100,12 +111,11 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
   const routeBoxes = activeSelectedIds.map(id => locatedBoxes.find(box => box.box_id === id)).filter((box): box is InquiryRouteBox => Boolean(box));
   const availableBoxes = locatedBoxes;
   const eligibleRiders = options?.riders ?? [];
+  const selectedRiderEligible = eligibleRiders.some(rider => rider.rider_id === riderId);
   const googleMapsLinks = useMemo(() => routeShown ? makeGoogleMapsRouteLinks(routeBoxes) : [], [routeBoxes, routeShown]);
 
   async function loadOptions(nextAreaId: string, nextBranchId: string | null) {
     const requestId = ++optionsRequest.current;
-    setLoading(true);
-    setError("");
     try {
       const params = new URLSearchParams({ areaId: nextAreaId });
       if (nextBranchId) params.set("branchId", nextBranchId);
@@ -114,7 +124,7 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
       if (!response.ok) throw new Error(result.error || "Could not load route options.");
       if (requestId !== optionsRequest.current) return;
       const hasDatabaseDemoBranches = result.branches.some(isDatabaseDemoBranch);
-      const generatedDemoBranches = nextBranchId
+      const generatedDemoBranches = !allowDemoPreview ? [] : nextBranchId
         ? options?.demoBranches ?? []
         : hasDatabaseDemoBranches ? [] : buildDemoBranches(result.area, result.demoAnchors ?? []);
       setOptions(current => ({
@@ -141,10 +151,21 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
     }
   }
 
+  useEffect(() => {
+    if (!initialAreaId) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void loadOptions(initialAreaId, initialBranchId || null);
+    });
+    // Initial task-form scope is loaded once when the planner opens.
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialAreaId, initialBranchId]);
+
   function chooseArea(nextAreaId: string) {
     setAreaId(nextAreaId);
     setBranchId("");
-    setRiderId("");
+    setRiderId(hideRiderSelector ? initialRiderId : "");
     setSelectedIds([]);
     setRouteShown(false);
     setAssignedRouteId(null);
@@ -153,13 +174,14 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
     setMessage("");
     setPlannerStatus(nextAreaId ? "Loading this area's assigned branches and stops…" : "Choose an assigned area to begin.");
     if (nextAreaId) {
+      setLoading(true);
       void loadOptions(nextAreaId, null);
     } else { optionsRequest.current += 1; setLoading(false); }
   }
 
   function chooseBranch(nextBranchId: string) {
     setBranchId(nextBranchId);
-    setRiderId("");
+    setRiderId(hideRiderSelector ? initialRiderId : "");
     setSelectedIds([]);
     setRouteShown(false);
     setAssignedRouteId(null);
@@ -176,6 +198,7 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
       return;
     }
     if (areaId && nextBranchId) {
+      setLoading(true);
       setPlannerStatus("Loading active branch stopsâ€¦");
       setOptions(current => current ? { ...current, boxes: [], riders: [] } : current);
       void loadOptions(areaId, nextBranchId);
@@ -213,16 +236,16 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
   }
 
   function showRoute() {
-    if (!options || !areaId || !branchId || !riderId || activeSelectedIds.length < 2 || (!isDemoBranch && !routeDate)) return;
+    if (!options || !areaId || !branchId || !riderId || !selectedRiderEligible || activeSelectedIds.length < 1 || (!isDemoBranch && !routeDate)) return;
     setError("");
     setRouteShown(true);
-    setMessage(isDemoBranch ? `Demo route link created with ${activeSelectedIds.length} stops. It is not saved or assigned.` : `Google Maps route link created for ${activeSelectedIds.length} ordered stops. Assign it when ready.`);
+    setMessage(isDemoBranch ? `Demo route link created with ${activeSelectedIds.length} ${activeSelectedIds.length === 1 ? "stop" : "stops"}. It is not saved or assigned.` : `Google Maps route link created for ${activeSelectedIds.length} ordered ${activeSelectedIds.length === 1 ? "stop" : "stops"}. Assign it when ready.`);
     setPlannerStatus("Google Maps directions are ready to open.");
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!options || !routeShown || assignedRouteId || !areaId || !branchId || !riderId || (!isDemoBranch && !routeDate) || activeSelectedIds.length < 2) return;
+    if (!options || !routeShown || assignedRouteId || !areaId || !branchId || !riderId || !selectedRiderEligible || (!isDemoBranch && !routeDate) || activeSelectedIds.length < 1) return;
     if (isDemoBranch) {
       setMessage(`Demo route preview is visible with ${activeSelectedIds.length} stops. Nothing was saved or assigned.`);
       return;
@@ -265,7 +288,7 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
   return <div className="space-y-6">
     <form onSubmit={submit} className="space-y-5 rounded-2xl border border-[#e3ebe0] bg-white p-5 shadow-[0_3px_14px_rgba(28,52,33,.035)] sm:p-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <h2 className="text-sm font-bold text-[#203526] sm:col-span-2 xl:col-span-4">1. Choose the area, branch, and Rider</h2>
+        <h2 className="text-sm font-bold text-[#203526] sm:col-span-2 xl:col-span-4">{hideRiderSelector ? "1. Confirm this Rider’s assigned area and branch" : "1. Choose the area, branch, and Rider"}</h2>
         <label className="grid gap-1.5 text-sm font-semibold text-[#344639]">Assigned area
           <select value={areaId} onChange={event => chooseArea(event.target.value)} required className={field}>
             <option value="">Choose one of your active areas</option>
@@ -279,12 +302,12 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
             {options?.demoBranches?.map(item => <option key={item.branch.branch_id} value={item.branch.branch_id}>{item.branch.branch_name} Â· Demo only</option>)}
           </select>
         </label>
-        <label className="grid gap-1.5 text-sm font-semibold text-[#344639]">Assigned Rider
+        {!hideRiderSelector && <label className="grid gap-1.5 text-sm font-semibold text-[#344639]">Assigned Rider
           <select value={riderId} onChange={event => { setRiderId(event.target.value); setRouteShown(false); setAssignedRouteId(null); }} required disabled={!branchId || loading || !eligibleRiders.length} className={field}>
             <option value="">{branchId ? "Choose a Rider in this city" : "Choose a branch first"}</option>
             {eligibleRiders.map(rider => <option key={rider.rider_id} value={rider.rider_id}>{rider.rider_name}{isDemoBranch ? " Â· Demo only" : ""}</option>)}
           </select>
-        </label>
+        </label>}
         {!isDemoBranch && <>
           <h2 className="text-sm font-bold text-[#203526] sm:col-span-2 xl:col-span-4">2. Add the route details</h2>
           <label className="grid gap-1.5 text-sm font-semibold text-[#344639]">Route date
@@ -307,19 +330,19 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
         </details>}
       </div>
 
-      {areas.length === 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">No active database areas are assigned to your account. Ask your City Admin to assign a real area to plan routes.</p>}
+      {areas.length === 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{allowDemoPreview ? "No active database areas are assigned to your account. Ask your City Admin to assign a real area to plan routes." : "No active areas are assigned to your branch yet. Ask your City Admin to assign an area to this branch."}</p>}
       {isGeneratedDemoBranch && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Preview for your assigned area, {options?.area.area_name}. These sample stops are generated in memory and are not saved or assigned.</p>}
       {selectedDatabaseDemoBranch && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Database demo branch for {options?.area.area_name}. Its DEMO boxes and sample route records are stored in the database; this preview will not overwrite or assign them.</p>}
       {areaId && options && !branchId && options.demoBranches?.length ? <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Preview branches are available in {options.area.area_name}. Choose a branch to load stops and generate its directions.</p> : null}
       {areaId && options && !branchId && options.branches.some(isDatabaseDemoBranch) && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Saved DEMO branches are available in {options.area.area_name}. Choose one to load its database-backed Rider and box stops.</p>}
       {isDemoBranch && !locatedBoxes.length && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">This branch has no valid stop coordinates, so Google Maps directions cannot be generated yet.</p>}
-      {areaId && options && options.branches.length === 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">No active database branches are assigned to this area. Preview branches are available for route planning.</p>}
-      {branchId && options && eligibleRiders.length === 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">No active Riders are assigned to this branch. <Link href="/dashboard/inquiry/team" className="font-bold underline">Create or assign a Rider</Link>.</p>}
+      {areaId && options && options.branches.length === 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{allowDemoPreview ? "No active database branches are assigned to this area. Preview branches are available for route planning." : "Your branch is not assigned to this area."}</p>}
+      {branchId && options && eligibleRiders.length === 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">No active Riders are assigned to this branch and area. <Link href={teamPath} className="font-bold underline">Create or assign a Rider</Link>.</p>}
       {loading && <p role="status" className="text-sm text-[#718073]">Loading the assigned area, branches, Riders, and stop locations…</p>}
       {error && <p role="alert" className="rounded-xl bg-[#fbeceb] p-3 text-sm text-[#913a34]">{error}</p>}
       {message && <p role="status" className="rounded-xl bg-[#edf6e9] p-3 text-sm text-[#276431]">{message}</p>}
       <div className="grid gap-2 rounded-xl border border-[#e3ebe0] bg-[#f8faf6] p-3 text-xs text-[#536455] sm:grid-cols-2" aria-live="polite">
-        <p><span className="font-bold text-[#203526]">Planner:</span> {saving ? "Assigning route…" : loading ? "Loading assigned route data…" : error ? "Needs attention; see the message above." : !areaId ? "Choose an assigned area." : !branchId ? "Choose a branch to load stops." : !riderId ? "Choose a city Rider." : activeSelectedIds.length < 2 ? "Select at least two stops." : !isDemoBranch && !routeDate ? "Choose a route date." : routeShown ? "Google Maps directions are ready." : "Order the stops, then generate directions."}</p>
+        <p><span className="font-bold text-[#203526]">Planner:</span> {saving ? "Assigning route…" : loading ? "Loading assigned route data…" : error ? "Needs attention; see the message above." : !areaId ? "Choose an assigned area." : !branchId ? "Choose a branch to load stops." : !riderId ? "Choose a city Rider." : activeSelectedIds.length < 1 ? "Select at least one stop." : !isDemoBranch && !routeDate ? "Choose a route date." : routeShown ? "Google Maps directions are ready." : "Order the stops, then generate directions."}</p>
         <p><span className="font-bold text-[#203526]">Status:</span> {plannerStatus}</p>
       </div>
 
@@ -330,7 +353,7 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
             <span className="rounded-full bg-[#edf5e7] px-3 py-1 text-xs font-bold text-[#276431]">{routeShown ? `${activeSelectedIds.length} ordered stops` : "Route link not generated"}</span>
           </div>
           {!routeShown && <div className="grid min-h-56 place-items-center rounded-2xl border border-dashed border-[#cbd9c9] bg-[#f8faf6] p-6 text-center">
-            <div><p className="font-semibold text-[#344639]">Your directions links will appear here</p><p className="mt-1 max-w-md text-sm text-[#718073]">Choose an area, branch, Rider, and at least two stops. Set their visit order, then generate the Google Maps route.</p></div>
+            <div><p className="font-semibold text-[#344639]">Your directions links will appear here</p><p className="mt-1 max-w-md text-sm text-[#718073]">Choose an area, branch, Rider, and at least one stop. Set the visit order, then generate the Google Maps route.</p></div>
           </div>}
           {routeShown && <div className="space-y-3">
             {isDemoBranch && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Demo coordinates are for preview only. Do not use these links for field navigation.</p>}
@@ -369,9 +392,9 @@ export default function InquiryRoutePlanner({ areas, initialRoutes }: { areas: I
                 <button type="button" aria-label={`Move ${box.box_id} later`} disabled={index === routeBoxes.length - 1} onClick={() => moveStop(index, 1)} className="rounded px-2 py-1 text-sm font-bold text-[#276431] disabled:opacity-30">â†“</button>
                 <button type="button" aria-label={`Remove ${box.box_id} from route`} onClick={() => toggleStop(box.box_id)} className="rounded-lg border border-[#e4b9b3] px-2 py-1 text-xs font-bold text-[#913a34]">Remove</button>
               </li>)}
-              {!routeBoxes.length && <li className="rounded-lg bg-white p-3 text-xs text-[#718073]">No stops selected yet. Select at least two stops above.</li>}
+              {!routeBoxes.length && <li className="rounded-lg bg-white p-3 text-xs text-[#718073]">No stops selected yet. Select at least one stop above.</li>}
             </ol>
-            <button type="button" onClick={showRoute} disabled={loading || !areaId || !branchId || !riderId || activeSelectedIds.length < 2 || (!isDemoBranch && !routeDate)} className="mt-4 h-11 w-full rounded-xl bg-[#276431] px-5 text-sm font-bold text-white hover:bg-[#1e5228] disabled:cursor-not-allowed disabled:opacity-50">{routeShown ? "Refresh Google Maps links" : "Generate Google Maps route"}</button>
+            <button type="button" onClick={showRoute} disabled={loading || !areaId || !branchId || !riderId || !selectedRiderEligible || activeSelectedIds.length < 1 || (!isDemoBranch && !routeDate)} className="mt-4 h-11 w-full rounded-xl bg-[#276431] px-5 text-sm font-bold text-white hover:bg-[#1e5228] disabled:cursor-not-allowed disabled:opacity-50">{routeShown ? "Refresh Google Maps links" : "Generate Google Maps route"}</button>
             {routeShown && !isDemoBranch && <button type="submit" disabled={saving || loading || Boolean(assignedRouteId)} className="mt-2 h-11 w-full rounded-xl border border-[#276431] bg-white px-5 text-sm font-bold text-[#276431] hover:bg-[#f5faf2] disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Assigning route…" : assignedRouteId ? "Route assigned to Rider" : "Assign route to Rider"}</button>}
             {isDemoBranch && <p className="mt-2 text-xs text-[#718073]">Demo directions are preview only; the route is never saved or assigned.</p>}
           </section>

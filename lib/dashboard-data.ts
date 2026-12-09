@@ -87,17 +87,23 @@ const dashboardQueries = {
       ORDER BY u.full_name, u.team_id
     `,
   riders: `
-      SELECT r.*, u.full_name AS rider_name, u.phone, u.city_id, c.city_name
+      SELECT r.*, u.full_name AS rider_name, u.phone, u.city_id, u.branch_id, c.city_name,
+        (SELECT area.area_name FROM rider_area_assignments assigned
+          JOIN managed_areas area ON area.area_id = assigned.area_id AND area.city_id = assigned.city_id
+          WHERE assigned.rider_id = r.rider_id AND area.status = 'active'
+          ORDER BY assigned.assigned_at DESC LIMIT 1) AS assigned_area_name
       FROM riders r JOIN team_members u USING (team_id)
       LEFT JOIN cities c ON c.city_id = u.city_id
       ORDER BY u.full_name
     `,
   donationBoxes: `
-      SELECT b.*, c.city_name, custodian.full_name AS custodian_name,
+      SELECT b.*, c.city_name, box_branches.branch_ids, custodian.full_name AS custodian_name,
         p.partner_name, rider_user.full_name AS assigned_rider_name
       FROM donation_boxes b
       JOIN cities c ON c.city_id = b.city_id
       LEFT JOIN team_members custodian ON custodian.team_id = b.custodian_team_id
+      LEFT JOIN LATERAL (SELECT ARRAY_AGG(assignment.branch_id ORDER BY assignment.branch_id) AS branch_ids
+        FROM branch_box_assignments assignment WHERE assignment.box_id = b.box_id AND assignment.city_id = b.city_id) box_branches ON TRUE
       LEFT JOIN partners p ON p.partner_id = b.partner_id
       LEFT JOIN riders r ON r.rider_id = b.assigned_rider_id
       LEFT JOIN team_members rider_user ON rider_user.team_id = r.team_id
