@@ -72,6 +72,7 @@ export default function RiderAssignmentForm({ riders, boxes }: { riders: DataRec
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [assignmentOpen, setAssignmentOpen] = useState(false);
   const rider = activeRiders.find(item => item.rider_id === riderId);
   const availableBoxes = activeBoxes.filter(box => box.city_id === rider?.city_id
     && Boolean(rider?.branch_id && box.branch_ids?.includes(rider.branch_id))
@@ -147,11 +148,17 @@ export default function RiderAssignmentForm({ riders, boxes }: { riders: DataRec
   }
 
   return (
-    <details className="mb-6 rounded-2xl border border-[#dce8dc] bg-white shadow-[0_3px_14px_rgba(28,52,33,.035)]">
-      <summary className="cursor-pointer list-none px-5 py-4 font-bold text-[#203526] marker:hidden">
+    <section className="mb-6 rounded-2xl border border-[#dce8dc] bg-white shadow-[0_3px_14px_rgba(28,52,33,.035)]">
+      <button
+        type="button"
+        aria-expanded={assignmentOpen}
+        aria-controls="rider-assignment-form"
+        onClick={() => setAssignmentOpen(open => !open)}
+        className="block w-full cursor-pointer px-5 py-4 text-left font-bold text-[#203526] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#61bb46]"
+      >
         Assign a Rider and plan route <span className="ml-2 text-sm font-normal text-[#718073]">Select ordered stops and assign the route with its tasks in one step.</span>
-      </summary>
-      <form onSubmit={submit} className="grid gap-4 border-t border-[#e9efe7] p-5 sm:grid-cols-2 xl:grid-cols-4">
+      </button>
+      <form id="rider-assignment-form" onSubmit={submit} className={`${assignmentOpen ? "grid" : "hidden"} gap-4 border-t border-[#e9efe7] p-5 sm:grid-cols-2 xl:grid-cols-4`}>
         <label className="grid gap-1.5 text-xs font-semibold text-[#536455]">
           Rider
           <select value={riderId} onChange={event => chooseRider(event.target.value)} required className={fieldClass}>
@@ -215,6 +222,6 @@ export default function RiderAssignmentForm({ riders, boxes }: { riders: DataRec
           </button>
         </div>
       </form>
-    </details>
+    </section>
   );
 }

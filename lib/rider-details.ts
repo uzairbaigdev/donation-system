@@ -1,7 +1,21 @@
 import 'server-only';
 import { getDatabasePool } from './db';
+import { isRetryableDatabaseLookupError } from './admin-accounts';
 import type { UserSession } from './session';
 import type { DataRecord } from './dashboard-types';
+
+async function retryDatabaseLookup<T>(lookup:()=>Promise<T>):Promise<T> {
+  for(let attempt=0;;attempt+=1) {
+    try {
+      return await lookup();
+    } catch(error) {
+      if(attempt>=5||!isRetryableDatabaseLookupError(error)) throw error;
+      const delayMs=Math.min(250*(2**attempt),4000);
+      console.warn(`Temporary database connection issue while loading Rider Details; retrying in ${delayMs}ms (retry ${attempt+1}/5).`);
+      await new Promise(resolve=>setTimeout(resolve,delayMs));
+    }
+  }
+}
 
 export function currentReportingMonth(now=new Date()) {
   const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit'}).formatToParts(now);
@@ -28,7 +42,7 @@ export async function getRiderDetails(session:UserSession,requestedMonth?:string
   const isBranchAdmin = `EXISTS (
     SELECT 1 FROM team_members manager
     JOIN roles manager_role ON manager_role.role_id=manager.role_id
-    WHERE manager.team_id=$2 AND manager.city_id=$1 AND manager_role.role_key='city_manager'
+    WHERE manager.team_id=$2 AND manager.city_id=$1 AND manager_role.role_key IN ('branch_admin','city_manager')
   )`;
   const personScope = session.role === 'super_admin'
     ? 'TRUE'
@@ -57,7 +71,7 @@ export async function getRiderDetails(session:UserSession,requestedMonth?:string
   )`:'box.city_id=$1';
   const pool=getDatabasePool();
   const [profiles,history,boxes,tasks]=await Promise.all([
-    pool.query(`SELECT rider.rider_id,rider.team_id,person.full_name AS rider_name,person.email,person.phone,
+    retryDatabaseLookup(()=>pool.query(`SELECT rider.rider_id,rider.team_id,person.full_name AS rider_name,person.email,person.phone,
       person.city_id,city.city_name,person.branch_id,branch.branch_name,
       assigned_area.area_id AS assigned_area_id,assigned_area.area_name AS assigned_area_name,
       assigned_area.area_name AS assigned_area,
@@ -68,8 +82,8 @@ export async function getRiderDetails(session:UserSession,requestedMonth?:string
       LEFT JOIN LATERAL (SELECT area.area_id, area.area_name FROM rider_area_assignments assignment
         JOIN managed_areas area ON area.area_id=assignment.area_id AND area.city_id=assignment.city_id
         WHERE assignment.rider_id=rider.rider_id ORDER BY assignment.assigned_at DESC LIMIT 1) assigned_area ON TRUE
-      WHERE ${personScope} ORDER BY person.full_name`,personParams),
-    pool.query(`SELECT collection.collection_id,collection.rider_id,TO_CHAR(collection.collection_date,'YYYY-MM-DD') AS collection_date,
+      WHERE ${personScope} ORDER BY person.full_name`,personParams)),
+    retryDatabaseLookup(()=>pool.query(`SELECT collection.collection_id,collection.rider_id,TO_CHAR(collection.collection_date,'YYYY-MM-DD') AS collection_date,
       collection.box_id,box.area,box.location_description,collection.collection_amount_pkr::float8 AS amount_pkr,
       collection.collection_status,collection.verified_by_team_id,verifier.full_name AS verified_by_name,
       TO_CHAR(collection.verified_at AT TIME ZONE 'Asia/Karachi','YYYY-MM-DD HH24:MI') AS verified_at,
@@ -79,8 +93,8 @@ export async function getRiderDetails(session:UserSession,requestedMonth?:string
       ${personJoin} JOIN donation_boxes box ON box.box_id=collection.box_id
       WHERE ${personScope} AND (${session.role==='rider'||session.role==='super_admin'?'TRUE':'box.city_id=$1'})
         AND (${session.role==='rider'||session.role==='super_admin'?'TRUE':'collection.city_id=$1'}) AND collection.collection_status <> 'Voided' AND collection.collection_date >= $${personParams.length+1}::date AND collection.collection_date < $${personParams.length+2}::date
-      ORDER BY collection.collection_date DESC,collection.collection_id`,[...personParams,start,end]),
-    pool.query(`SELECT box.box_id,box.city_id,box.area,box.box_status,box.assigned_rider_id,box.latitude::float8 AS latitude,
+      ORDER BY collection.collection_date DESC,collection.collection_id`,[...personParams,start,end])),
+    retryDatabaseLookup(()=>pool.query(`SELECT box.box_id,box.city_id,box.area,box.box_status,box.assigned_rider_id,box.latitude::float8 AS latitude,
       box.longitude::float8 AS longitude,box.location_description,city.city_name,
       COALESCE(box_branches.branch_ids, ARRAY[]::varchar[]) AS branch_ids
       FROM donation_boxes box JOIN cities city USING(city_id)
@@ -89,8 +103,8 @@ export async function getRiderDetails(session:UserSession,requestedMonth?:string
         FROM branch_box_assignments assignment
         WHERE assignment.box_id=box.box_id AND assignment.city_id=box.city_id
       ) box_branches ON TRUE
-      WHERE ${boxScope} ORDER BY box.box_id`,personParams),
-    pool.query(`SELECT task.task_id,task.rider_id,person.full_name AS rider_name,task.task_status,
+      WHERE ${boxScope} ORDER BY box.box_id`,personParams)),
+    retryDatabaseLookup(()=>pool.query(`SELECT task.task_id,task.rider_id,person.full_name AS rider_name,task.task_status,
       TO_CHAR(task.task_date,'YYYY-MM-DD') AS task_date,task.box_id,box.city_id,task.task_type,
       task.workflow_stage,task.completion_time,
       TO_CHAR(task.completed_at AT TIME ZONE 'Asia/Karachi','YYYY-MM-DD HH24:MI') AS completed_at,
@@ -111,7 +125,7 @@ export async function getRiderDetails(session:UserSession,requestedMonth?:string
       ) task_submission ON TRUE
       LEFT JOIN collections submitted_collection ON submitted_collection.collection_id=task_submission.collection_id
       WHERE ${personScope} AND (${session.role==='rider'||session.role==='super_admin'?'TRUE':'box.city_id=$1'})
-      ORDER BY task.task_date DESC,task.task_id`,personParams),
+      ORDER BY task.task_date DESC,task.task_id`,personParams)),
   ]);
   return {month,currentMonth,profiles:profiles.rows as DataRecord[],history:history.rows as DataRecord[],boxes:boxes.rows as DataRecord[],tasks:tasks.rows as DataRecord[]};
 }
