@@ -92,7 +92,9 @@ export async function getRiderDetails(session:UserSession,requestedMonth?:string
       LEFT JOIN team_members verifier ON verifier.team_id=collection.verified_by_team_id
       ${personJoin} JOIN donation_boxes box ON box.box_id=collection.box_id
       WHERE ${personScope} AND (${session.role==='rider'||session.role==='super_admin'?'TRUE':'box.city_id=$1'})
-        AND (${session.role==='rider'||session.role==='super_admin'?'TRUE':'collection.city_id=$1'}) AND collection.collection_status <> 'Voided' AND collection.collection_date >= $${personParams.length+1}::date AND collection.collection_date < $${personParams.length+2}::date
+        AND (${session.role==='rider'||session.role==='super_admin'?'TRUE':'collection.city_id=$1'})
+        AND collection.collection_status <> 'Voided' AND collection.is_demo_record = FALSE AND box.is_demo_record = FALSE
+        AND collection.collection_date >= $${personParams.length+1}::date AND collection.collection_date < $${personParams.length+2}::date
       ORDER BY collection.collection_date DESC,collection.collection_id`,[...personParams,start,end])),
     retryDatabaseLookup(()=>pool.query(`SELECT box.box_id,box.city_id,box.area,box.box_status,box.assigned_rider_id,box.latitude::float8 AS latitude,
       box.longitude::float8 AS longitude,box.location_description,city.city_name,

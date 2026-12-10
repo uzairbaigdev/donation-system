@@ -37,6 +37,22 @@ export async function listActiveTeamBranches(cityId?: string | null): Promise<Te
   return result.rows;
 }
 
+export async function listActiveAssignedBranchIds(teamId: string, cityId: string): Promise<string[]> {
+  const result = await getDatabasePool().query<{ branch_id: string }>(`
+    SELECT branch.branch_id
+    FROM branches branch
+    WHERE branch.city_id = $2 AND branch.status = 'active'
+      AND (
+        EXISTS (SELECT 1 FROM team_members member
+          WHERE member.team_id = $1 AND member.city_id = $2 AND member.branch_id = branch.branch_id)
+        OR EXISTS (SELECT 1 FROM team_member_branch_assignments assignment
+          WHERE assignment.team_id = $1 AND assignment.city_id = $2 AND assignment.branch_id = branch.branch_id)
+      )
+    ORDER BY branch.branch_id
+  `, [teamId, cityId]);
+  return result.rows.map(row => row.branch_id);
+}
+
 export async function listActiveTeamAreas(cityId?: string | null, branchId?: string | null): Promise<TeamAreaOption[]> {
   const result = await getDatabasePool().query<TeamAreaOption>(
     `SELECT area.area_id, area.city_id, area.area_name,
@@ -76,6 +92,42 @@ export async function listTeamAccounts(session: UserSession): Promise<TeamAccoun
     } else if (session.role === "city_manager") {
       filter += " AND r.role_key IN ('city_manager', 'branch_admin', 'inquiry_officer', 'rider') AND u.team_id <> $2";
       parameters.push(session.userId);
+      const managerBranches = `(
+        SELECT branch.branch_id FROM branches branch
+        WHERE branch.city_id = $1 AND branch.status = 'active' AND (
+          branch.branch_id = (SELECT manager.branch_id FROM team_members manager WHERE manager.team_id = $2 AND manager.city_id = $1)
+          OR EXISTS (SELECT 1 FROM team_member_branch_assignments manager_assignment
+            WHERE manager_assignment.team_id = $2 AND manager_assignment.city_id = $1
+              AND manager_assignment.branch_id = branch.branch_id)
+        )
+      )`;
+      filter += ` AND (
+        (r.role_key = 'rider' AND (
+          u.branch_id IN ${managerBranches}
+          OR EXISTS (
+            SELECT 1 FROM riders scoped_rider
+            JOIN rider_area_assignments rider_area ON rider_area.rider_id = scoped_rider.rider_id
+            JOIN managed_areas rider_managed_area ON rider_managed_area.area_id = rider_area.area_id
+              AND rider_managed_area.city_id = rider_area.city_id
+            WHERE scoped_rider.team_id = u.team_id AND (
+              rider_managed_area.branch_id IN ${managerBranches}
+              OR EXISTS (SELECT 1 FROM area_branch_assignments area_branch
+                WHERE area_branch.area_id = rider_managed_area.area_id AND area_branch.city_id = rider_managed_area.city_id
+                  AND area_branch.branch_id IN ${managerBranches})
+            )
+          )
+        ))
+        OR (r.role_key = 'inquiry_officer' AND EXISTS (
+          SELECT 1 FROM inquiry_area_assignments inquiry_assignment
+          JOIN managed_areas inquiry_area ON inquiry_area.area_id = inquiry_assignment.area_id
+            AND inquiry_area.city_id = inquiry_assignment.city_id AND inquiry_area.status = 'active'
+          WHERE inquiry_assignment.team_id = u.team_id AND inquiry_assignment.city_id = $1
+            AND (inquiry_area.branch_id IN ${managerBranches}
+              OR EXISTS (SELECT 1 FROM area_branch_assignments area_branch
+                WHERE area_branch.area_id = inquiry_area.area_id AND area_branch.city_id = inquiry_area.city_id
+                  AND area_branch.branch_id IN ${managerBranches}))
+        ))
+      )`;
     } else if (session.role === "inquiry_officer") {
       parameters.push(session.userId);
       const inquiryParam = `$${parameters.length}`;
@@ -203,6 +255,32 @@ export async function listTeamAccounts(session: UserSession): Promise<TeamAccoun
   }));
 }
 
+async function inquiryOfficerSharesAssignedBranch(actor: UserSession, targetTeamId: string): Promise<boolean> {
+  if (actor.role !== 'city_manager' || !actor.cityId) return false;
+  const result = await getDatabasePool().query(`
+    SELECT 1
+    FROM inquiry_area_assignments target_assignment
+    JOIN managed_areas target_area ON target_area.area_id = target_assignment.area_id
+      AND target_area.city_id = target_assignment.city_id AND target_area.status = 'active'
+    WHERE target_assignment.team_id = $3 AND target_assignment.city_id = $1
+      AND EXISTS (
+        SELECT 1 FROM branches branch
+        WHERE branch.city_id = $1 AND branch.status = 'active'
+          AND (branch.branch_id = (SELECT member.branch_id FROM team_members member WHERE member.team_id = $2 AND member.city_id = $1)
+            OR EXISTS (SELECT 1 FROM team_member_branch_assignments manager_assignment
+              WHERE manager_assignment.team_id = $2 AND manager_assignment.city_id = $1
+                AND manager_assignment.branch_id = branch.branch_id))
+          AND (target_area.branch_id = branch.branch_id OR EXISTS (
+            SELECT 1 FROM area_branch_assignments area_branch
+            WHERE area_branch.area_id = target_area.area_id AND area_branch.city_id = target_area.city_id
+              AND area_branch.branch_id = branch.branch_id
+          ))
+      )
+    LIMIT 1
+  `, [actor.cityId, actor.userId, targetTeamId]);
+  return result.rowCount === 1;
+}
+
 export class TeamAccountDeleteError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
@@ -246,6 +324,10 @@ export async function softDeleteTeamAccount(input: {
     if (input.actor.role !== "super_admin" && (!input.actor.cityId || target.city_id !== input.actor.cityId)) {
       throw new TeamAccountDeleteError("You can only delete accounts in your assigned city.", 403);
     }
+    if (input.actor.role === 'city_manager'
+      && (targetRole !== 'inquiry_officer' || !await inquiryOfficerSharesAssignedBranch(input.actor, target.team_id))) {
+      throw new TeamAccountDeleteError("You can only manage Inquiry Officers assigned to your branches.", 403);
+    }
     if (target.email.trim().toLowerCase() !== input.confirmedEmail.trim().toLowerCase()) {
       throw new TeamAccountDeleteError("The confirmation email does not match this account.", 400);
     }
@@ -280,13 +362,14 @@ export async function updateTeamAccount(input:{userId:string;name:string;email:s
     if(!target) throw new TeamAccountDeleteError('This account was not found or has been removed.',404);
     const role=normalizeLoginRole(target.role_key);
     if(!role || !editableRoles[input.actor.role].includes(role as TeamRole) || (input.actor.role!=='super_admin'&&(!input.actor.cityId||target.city_id!==input.actor.cityId))) throw new TeamAccountDeleteError('You cannot edit this role or accounts outside your city.',403);
+    if(input.actor.role==='city_manager' && (role!=='inquiry_officer'||!await inquiryOfficerSharesAssignedBranch(input.actor,input.userId))) throw new TeamAccountDeleteError('You can only manage Inquiry Officers assigned to your branches.',403);
     if(role==='rider'&&!['Active','Inactive'].includes(input.employmentStatus)) throw new TeamAccountDeleteError('Choose a valid employment status.',400);
     await client.query(`UPDATE team_members SET full_name=$2,email=$3,phone=$4,account_status=$5 WHERE team_id=$1`,[input.userId,input.name,input.email,input.phone,input.accountStatus]);
     if(role==='rider') {
       const updated=await client.query("UPDATE riders SET name=$2, employment_status=$3 WHERE team_id=$1",[input.userId,input.name,input.employmentStatus]);
       if(updated.rowCount!==1) throw new TeamAccountDeleteError('Rider profile is missing. Contact your administrator.',409);
       if(input.riderBranchId || input.riderAreaId) {
-        if(input.actor.role!=='city_manager'||!input.riderBranchId||!input.riderAreaId) throw new TeamAccountDeleteError('Only a City Manager can assign a Rider to a branch and area.',403);
+        if(input.actor.role!=='admin'||!input.riderBranchId||!input.riderAreaId) throw new TeamAccountDeleteError('Only a City Admin can assign a Rider to a branch and area.',403);
         const scope=await client.query<{area_name:string;branch_name:string}>(`SELECT area.area_name, branch.branch_name FROM branches branch
           JOIN managed_areas area ON area.city_id=branch.city_id AND area.area_id=$3 AND area.status='active'
           WHERE branch.branch_id=$1 AND branch.city_id=$2 AND branch.status='active'

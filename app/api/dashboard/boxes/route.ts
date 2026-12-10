@@ -4,7 +4,7 @@ import { revalidateTag } from "next/cache";
 import { getDatabasePool } from "@/lib/db";
 import { getOperationsSession, hasValidRequestOrigin } from "@/lib/operations-auth";
 
-import { parseBoxCoordinates } from '@/lib/box-coordinates';
+import { isWithinCityReference, parseBoxCoordinates } from '@/lib/box-coordinates';
 
 function textField(body: Record<string, unknown>, key: string, max: number): string {
   return typeof body[key] === "string" ? body[key].trim().slice(0, max) : "";
@@ -54,10 +54,16 @@ async function handlePOST(request: Request) {
       FROM donation_boxes WHERE box_id ~ '^DB-[0-9]+$'
     `);
     const boxId = `DB-${String(nextId.rows[0]?.next_number ?? 1).padStart(4, '0')}`;
-    const city = await client.query("SELECT 1 FROM cities WHERE city_id = $1", [cityId]);
+    const city = await client.query<{ coordinates: unknown }>(`SELECT reference.coordinates
+      FROM cities app LEFT JOIN location_reference_cities reference ON reference.city_id=app.city_id
+      WHERE app.city_id = $1`, [cityId]);
     if (city.rowCount !== 1) {
       await client.query("ROLLBACK");
       return Response.json({ error: "Choose a valid city." }, { status: 400 });
+    }
+    if (!isWithinCityReference(coordinates, city.rows[0].coordinates)) {
+      await client.query("ROLLBACK");
+      return Response.json({ error: "These coordinates are too far from the selected city. Verify the box location before saving." }, { status: 400 });
     }
     const areaBranch = await client.query<{ area_id: string; area_name: string }>(`
       SELECT area.area_id, area.area_name

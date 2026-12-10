@@ -21,6 +21,7 @@ import {NetworkCitySelection,SelectedCityInventoryLink} from './network-city-sel
 import { formatCompactNumber } from '@/lib/number-format';
 import CollectionCompetition from './collection-competition';
 import { getCollectionCompetition } from '@/lib/collection-competition';
+import { listActiveAssignedBranchIds } from '@/lib/admin-accounts';
 
 export type ReportPageProps = { searchParams: Promise<MonthlyReportFilters> };
 const fieldClass = 'h-10 rounded-lg border border-[#dce8dc] bg-white px-3 text-sm text-[#203526]';
@@ -36,9 +37,12 @@ async function MonthlyReportContent({searchParams,view='overview'}: ReportPagePr
   if(!session) redirect('/sign-in');
   if(session.role==='rider') redirect('/dashboard/rider');
   if(session.role!=='super_admin' && !session.cityId) return <PageHeading eyebrow="Monthly reports" title={titles[view]} description="A city assignment is required to view reports. Ask your Super Admin to assign your operating city."/>;
-  const scope = { network:session.role==='super_admin',cityId:session.cityId };
+  const branchIds = session.role === 'city_manager' && session.cityId
+    ? await listActiveAssignedBranchIds(session.userId, session.cityId)
+    : undefined;
+  const scope = { network:session.role==='super_admin',cityId:session.cityId,branchIds };
   const competition = view==='overview' && (session.role==='super_admin' || session.role==='admin' || session.role==='city_manager')
-    ? await getCollectionCompetition(session)
+    ? await getCollectionCompetition(session, branchIds)
     : null;
   const options = await getMonthlyReportOptions(scope);
   const requested = await searchParams;
@@ -54,7 +58,7 @@ async function MonthlyReportContent({searchParams,view='overview'}: ReportPagePr
   const data = await getMonthlyReports(filters,scope);
   const isDemoAggregate = data.source?.name.startsWith('DEMO SAMPLE AGGREGATES') ?? false;
   const liveCollections=view==='collections'
-    ? await getCollectionExplorerPage({city:data.cityId||undefined,page:1})
+    ? await getCollectionExplorerPage({city:data.cityId||undefined,branchIds,page:1})
     : null;
   const base = session.role==='admin'?'/dashboard/admin':session.role==='city_manager'?'/dashboard/manager':'/dashboard';
   const cityName = scope.network ? options.cities.find(city=>city.city_id===data.cityId)?.city_name || 'All cities' : options.cities[0]?.city_name || 'Assigned city';
@@ -73,7 +77,7 @@ async function MonthlyReportContent({searchParams,view='overview'}: ReportPagePr
   const publicCollectionRecords = tableRows.filter(row=>row.channel==='Public');
   const branchCollectionRecords = tableRows.filter(row=>row.channel==='Branch'||row.channel==='Verified Rider');
   const collectionRecordColumns = [{key:'report_id',label:'Report ID'},{key:'month',label:'Month'},{key:'city_name',label:'City'},{key:'channel',label:'Channel'},{key:'box_count',label:'Boxes'},{key:'amount_pkr',label:'Amount'},{key:'amount_state',label:'Amount status'}];
-  const tree = view==='coverage' ? await getNetworkTree(scope,{cityId:scope.network?null:data.cityId,month:data.latestMonth,channel:data.channel,year:data.year}) : null;
+  const tree = view==='coverage' ? await getNetworkTree(scope,{cityId:scope.network?null:data.cityId,month:data.latestMonth,channel:data.channel,year:data.year,branchIds}) : null;
   const liveCollectionSummary = view!=='expenses'&&view!=='coverage'&&data.channel!=='public'&&data.channel!=='demo'&&(data.year==='all'||data.year===data.activeYear)
     ? <section aria-label="Verified Rider collections this month" className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#cfe2c9] bg-[#f1f8ee] px-5 py-4"><div><h2 className="text-sm font-bold text-[#203526]">Verified Rider collections - {data.activeMonth}</h2><p className="mt-1 text-xs text-[#657568]">Starts at zero on the 1st; only verified collections from non-demo boxes count. Updates from database records.</p></div><div className="text-right"><p className="text-2xl font-extrabold text-[#276431]">{formatPKR(data.liveMonthTotal)}</p><p className="text-xs text-[#657568]">{data.liveMonthCollections} verified {data.liveMonthCollections===1?'collection':'collections'}</p></div></section>
     : null;
@@ -121,10 +125,11 @@ async function MonthlyReportContent({searchParams,view='overview'}: ReportPagePr
         {label:'Operational cost',value:amountLabel(data.expenses,data.totals.expenses),note:'Cost of running public collection operations',icon:'chart',tone:'orange',href:isUnfilteredSuperAdminOverview?collectionRecordsHref('all','operational-cost-records'):undefined},
       ]}/>}
       {showLiveCollectionSummaryBelowMetrics&&liveCollectionSummary}
+      {session.role === 'city_manager' && <p role="note" className="mb-5 rounded-xl border border-[#dce8dc] bg-[#f8fbf6] px-4 py-3 text-sm leading-6 text-[#536455]">This view is restricted to your assigned branches. City-wide imported monthly totals and expenses are omitted because the source records do not identify a branch.</p>}
       {competition && !isUnfilteredSuperAdminOverview && !isCityAdminOverview && <CollectionCompetition data={competition} role={session.role as 'super_admin'|'admin'|'city_manager'}/>}
       {view==='analytics' && <ReportAnalytics data={data}/>}
       {view!=='coverage' && view!=='analytics' && <div className="mb-6 grid items-start gap-5 xl:grid-cols-2">
-        <ChartPanel title={view==='expenses'?expenseTrend.title:'Monthly collections'} description={view==='expenses'?expenseTrend.description:`${period} - current Branch month reflects verified, non-demo Rider collections.`}>
+        <ChartPanel title={view==='expenses'?expenseTrend.title:'Monthly collections'} description={view==='expenses'?expenseTrend.description:`${period} - current Branch month reflects verified, non-demo Rider collections. Missing source months appear as gaps, not zero totals.`}>
           {view==='expenses'?<BreakdownBarChart data={expenseTrend.data} valueFormat="currency" height={260} periodAxis/>:<CollectionTrendChart data={data.monthly} height={280} seriesLabel="Reported collections"/>}
         </ChartPanel>
         <ChartPanel title={view==='expenses'?'Public expenses by category':'Reported collections by city'} description={view==='expenses'?'Available amounts for the selected reporting period.':`${data.byCity.length} cities · scroll to compare all reported amounts.`}>{view==='expenses'?<BreakdownBarChart data={data.categories} valueFormat="currency" horizontal height={Math.max(260,Math.min(480,data.categories.length*40))}/>:<CityCollectionBars data={data.byCity} height={280}/>}</ChartPanel>
@@ -141,7 +146,7 @@ async function MonthlyReportContent({searchParams,view='overview'}: ReportPagePr
       </> : <>
         <HashScrollTarget id="monthly-collection-records" className="scroll-mt-24"><RecordExplorer title={isDemoAggregate?'Verified demo collection aggregates':'Monthly collection records'} description={isDemoAggregate?'Aggregated from verified seeded records. Reporting channel and monthly box snapshots were not available.' : 'Imported Public and Branch collection rows and current-month verified Rider totals are labeled separately; demo boxes are excluded from live totals.'} records={tableRows} columns={[{key:'report_id',label:'Report ID'},{key:'month',label:'Month'},{key:'city_name',label:'City'},{key:'channel',label:'Channel'},{key:'box_count',label:'Boxes'},{key:'amount_pkr',label:'Amount'},{key:'amount_state',label:'Amount status'}]} statusKey="channel" cities={options.cities} initialSortKey="month"/></HashScrollTarget>
         {showSuperAdminCostRecords&&<div className="mt-6 grid gap-6"><HashScrollTarget id="public-collection-records" className="scroll-mt-24"><RecordExplorer title="Public collection records" description="Imported Public collection entries for the selected year and city; Branch and demo rows are excluded." records={publicCollectionRecords} columns={collectionRecordColumns} statusKey="channel" cities={options.cities} initialSortKey="month"/></HashScrollTarget><HashScrollTarget id="branch-collection-records" className="scroll-mt-24"><RecordExplorer title="Branch collection records" description="Imported Branch entries and current-month verified Rider collections. Verified Rider rows are labeled separately; demo boxes are excluded." records={branchCollectionRecords} columns={collectionRecordColumns} statusKey="channel" cities={options.cities} initialSortKey="month"/></HashScrollTarget><HashScrollTarget id="operational-cost-records" className="scroll-mt-24"><RecordExplorer title={isDemoAggregate?'Illustrative demo cost details':'Operational cost records'} description={isDemoAggregate?'Seeded example costs by month, city and category; these are not accounting records.':'Imported operating expenses by month, city and category, with source amounts clearly labeled.'} records={data.expenses} columns={[{key:'report_id',label:'Report ID'},{key:'month',label:'Month'},{key:'city_name',label:'City'},{key:'expense_category',label:'Category'},{key:'amount_pkr',label:'Amount'},{key:'source_value_state',label:'Source value'}]} statusKey="expense_category" dateKey="" cities={options.cities} initialSortKey="month"/></HashScrollTarget></div>}
-        {view==='collections'&&liveCollections&&<div className="mt-6"><RecordExplorer title="Rider cash submissions" description="Select Verify on a collection to confirm its amount or flag it for review." records={liveCollections.records} totalRecords={liveCollections.totalRecords} columns={[{key:'collection_id',label:'Collection'},{key:'collection_date',label:'Date'},{key:'rider_name',label:'Rider'},{key:'box_id',label:'Box'},{key:'collection_amount_pkr',label:'Collected (PKR)'},{key:'collection_status',label:'Verification status'}]} statusKey="collection_status" dateKey="collection_date" cities={options.cities} initialSortKey="collection_date" allowCollectionReview={session.role==='admin'||session.role==='city_manager'}/></div>}
+        {view==='collections'&&liveCollections&&<div className="mt-6"><RecordExplorer title="Rider cash submissions" description="Select Verify on a collection to confirm its amount or flag it for review." records={liveCollections.records} totalRecords={liveCollections.totalRecords} columns={[{key:'collection_id',label:'Collection'},{key:'collection_date',label:'Date'},{key:'rider_name',label:'Rider'},{key:'box_id',label:'Box'},{key:'collection_amount_pkr',label:'Collected (PKR)'},{key:'collection_status',label:'Verification status'}]} statusKey="collection_status" dateKey="collection_date" cities={options.cities} initialSortKey="collection_date" allowCollectionReview={session.role==='super_admin'||session.role==='admin'||session.role==='city_manager'}/></div>}
       </>}
       </details>}
       {isUnfilteredSuperAdminOverview&&competition&&<CollectionCompetition data={competition} role="super_admin"/>}

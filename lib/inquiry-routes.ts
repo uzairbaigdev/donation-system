@@ -2,6 +2,7 @@ import "server-only";
 
 import { getDatabasePool } from "@/lib/db";
 import { findPakistanCityDemoLocation } from "@/lib/pakistan-city-demo-locations";
+import { isWithinCityReference } from "@/lib/box-coordinates";
 
 export type InquiryRouteArea = { area_id: string; area_name: string; city_name?: string };
 export type InquiryRouteBranch = { branch_id: string; branch_name: string };
@@ -15,8 +16,23 @@ export type InquiryRouteBox = {
   latitude: number | null;
   longitude: number | null;
   location_description: string;
+  coordinates_unverified?: boolean;
 };
 export type InquiryRouteDemoAnchor = { latitude: number; longitude: number; location_description: string; is_approximate?: boolean };
+type RouteBoxRow = InquiryRouteBox & { city_coordinates: unknown };
+type RouteAnchorRow = InquiryRouteDemoAnchor & { city_coordinates: unknown };
+
+function verifiedRouteBoxes(rows: RouteBoxRow[]): InquiryRouteBox[] {
+  return rows.map(({ city_coordinates, ...box }) => isWithinCityReference(box, city_coordinates)
+    ? box
+    : { ...box, latitude: null, longitude: null, coordinates_unverified: true });
+}
+
+function verifiedRouteAnchors(rows: RouteAnchorRow[]): InquiryRouteDemoAnchor[] {
+  return rows.filter(anchor => isWithinCityReference(anchor, anchor.city_coordinates))
+    .map(anchor => ({ latitude: anchor.latitude, longitude: anchor.longitude,
+      location_description: anchor.location_description, is_approximate: anchor.is_approximate }));
+}
 export type InquiryPlannedRoute = {
   route_id: string;
   area_name: string;
@@ -92,13 +108,14 @@ export async function getBranchAdminRouteOptions(cityId: string, areaId: string,
         AND account.deleted_at IS NULL
       ORDER BY account.full_name
     `, [cityId, branchId, areaId]),
-    pool.query<InquiryRouteBox>(`
+    pool.query<RouteBoxRow>(`
       SELECT box.box_id, area.area_id, area.area_name, branch.branch_id, branch.branch_name,
         box.latitude::float8 AS latitude, box.longitude::float8 AS longitude,
-        box.location_description
+        box.location_description, city_reference.coordinates AS city_coordinates
       FROM managed_areas area
       JOIN donation_boxes box ON box.city_id = area.city_id
         AND LOWER(TRIM(box.area)) = LOWER(TRIM(area.area_name)) AND box.box_status = 'Active'
+      LEFT JOIN location_reference_cities city_reference ON city_reference.city_id = box.city_id
       JOIN branch_box_assignments box_branch ON box_branch.box_id = box.box_id
         AND box_branch.city_id = box.city_id AND box_branch.branch_id = $3
       JOIN branches branch ON branch.branch_id = box_branch.branch_id
@@ -111,10 +128,11 @@ export async function getBranchAdminRouteOptions(cityId: string, areaId: string,
         ))
       ORDER BY box.box_id
     `, [cityId, areaId, branchId]),
-    pool.query<InquiryRouteDemoAnchor>(`
+    pool.query<RouteAnchorRow>(`
       SELECT DISTINCT box.latitude::float8 AS latitude, box.longitude::float8 AS longitude,
-        box.location_description
+        box.location_description, city_reference.coordinates AS city_coordinates
       FROM donation_boxes box
+      LEFT JOIN location_reference_cities city_reference ON city_reference.city_id = box.city_id
       JOIN branch_box_assignments box_branch ON box_branch.box_id = box.box_id
         AND box_branch.city_id = box.city_id AND box_branch.branch_id = $3
       WHERE box.city_id = $1 AND LOWER(TRIM(box.area)) = LOWER(TRIM($2))
@@ -122,12 +140,12 @@ export async function getBranchAdminRouteOptions(cityId: string, areaId: string,
       ORDER BY box.location_description LIMIT 100
     `, [cityId, area.area_name, branchId]),
   ]);
-  let demoAnchors = anchorsResult.rows;
+  let demoAnchors = verifiedRouteAnchors(anchorsResult.rows);
   if (!demoAnchors.length && area.city_name) {
     const cityLocation = findPakistanCityDemoLocation(area.city_name);
     if (cityLocation) demoAnchors = [{ ...cityLocation, location_description: `${area.city_name} approximate center`, is_approximate: true }];
   }
-  return { area, branches: [branch], riders: ridersResult.rows, boxes: boxesResult.rows, demoAnchors };
+  return { area, branches: [branch], riders: ridersResult.rows, boxes: verifiedRouteBoxes(boxesResult.rows), demoAnchors };
 }
 
 export async function getInquiryRouteOptions(teamId: string, cityId: string, areaId: string, branchId: string | null) {
@@ -161,21 +179,22 @@ export async function getInquiryRouteOptions(teamId: string, cityId: string, are
           ))
       )
     ORDER BY branch.branch_name
-  `, [teamId, cityId, areaId]), pool.query<InquiryRouteDemoAnchor>(`
+  `, [teamId, cityId, areaId]), pool.query<RouteAnchorRow>(`
     SELECT DISTINCT box.latitude::float8 AS latitude, box.longitude::float8 AS longitude,
-      box.location_description
+      box.location_description, city_reference.coordinates AS city_coordinates
     FROM inquiry_area_assignments assignment
     JOIN managed_areas assigned_area ON assigned_area.area_id = assignment.area_id
       AND assigned_area.city_id = assignment.city_id AND assigned_area.status = 'active'
     JOIN donation_boxes box ON box.city_id = assigned_area.city_id
       AND LOWER(TRIM(box.area)) = LOWER(TRIM(assigned_area.area_name))
       AND box.box_status = 'Active' AND box.latitude IS NOT NULL AND box.longitude IS NOT NULL
+    LEFT JOIN location_reference_cities city_reference ON city_reference.city_id = box.city_id
     WHERE assignment.team_id = $1 AND assignment.city_id = $2 AND assignment.area_id = $3
     ORDER BY box.location_description
     LIMIT 100
   `, [teamId, cityId, areaId])]);
   const branches = branchesResult.rows;
-  let demoAnchors = anchorsResult.rows;
+  let demoAnchors = verifiedRouteAnchors(anchorsResult.rows);
   if (!demoAnchors.length) {
     const referenceAnchor = await pool.query<InquiryRouteDemoAnchor>(`
       SELECT COALESCE(area_reference.coordinates->>'lat', city_reference.coordinates->>'lat')::float8 AS latitude,
@@ -223,15 +242,16 @@ export async function getInquiryRouteOptions(teamId: string, cityId: string, are
         AND account.account_status = 'active' AND account.deleted_at IS NULL
       ORDER BY account.full_name
     `, [cityId, branchId, areaId]),
-    pool.query<InquiryRouteBox>(`
+    pool.query<RouteBoxRow>(`
       SELECT box.box_id, area.area_id, area.area_name, branch.branch_id, branch.branch_name,
         box.latitude::float8 AS latitude, box.longitude::float8 AS longitude,
-        box.location_description
+        box.location_description, city_reference.coordinates AS city_coordinates
       FROM inquiry_area_assignments assignment
       JOIN managed_areas area ON area.area_id = assignment.area_id AND area.city_id = assignment.city_id
         AND area.status = 'active'
       JOIN donation_boxes box ON box.city_id = area.city_id
         AND LOWER(TRIM(box.area)) = LOWER(TRIM(area.area_name)) AND box.box_status = 'Active'
+      LEFT JOIN location_reference_cities city_reference ON city_reference.city_id = box.city_id
       JOIN branch_box_assignments box_branch ON box_branch.box_id = box.box_id
         AND box_branch.city_id = box.city_id AND box_branch.branch_id = $4
       JOIN branches branch ON branch.branch_id = box_branch.branch_id
@@ -246,7 +266,7 @@ export async function getInquiryRouteOptions(teamId: string, cityId: string, are
       ORDER BY box.box_id
     `, [teamId, cityId, areaId, branchId]),
   ]);
-  return { area, branches, riders: ridersResult.rows, boxes: boxesResult.rows, demoAnchors };
+  return { area, branches, riders: ridersResult.rows, boxes: verifiedRouteBoxes(boxesResult.rows), demoAnchors };
 }
 
 export async function listInquiryPlannedRoutes(teamId: string, cityId: string) {

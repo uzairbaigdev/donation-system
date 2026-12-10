@@ -4,7 +4,7 @@ import { getDatabasePool } from '@/lib/db';
 import type { DataRecord } from '@/lib/dashboard-types';
 
 export type MonthlyReportFilters = { year?: string; city?: string; channel?: string };
-export type MonthlyReportScope = { cityId: string | null; network: boolean };
+export type MonthlyReportScope = { cityId: string | null; network: boolean; branchIds?: string[] };
 export type ReportView = 'overview' | 'collections' | 'expenses' | 'coverage' | 'analytics';
 
 export async function getMonthlyReportOptions(scope: MonthlyReportScope) {
@@ -31,7 +31,9 @@ export async function getMonthlyReports(filters: MonthlyReportFilters, scope: Mo
   const channel = ['public','branch','demo'].includes(filters.channel || '') ? filters.channel! : 'all';
   const cityId = scope.network ? filters.city || 'all' : scope.cityId;
   // A missing city on a restricted account never widens the query to the network.
-  const params = [year, cityId, scope.network, channel];
+  const branchScoped = scope.branchIds !== undefined;
+  const branchIds = scope.branchIds ?? [];
+  const params = [year, cityId, scope.network, channel, branchScoped];
   const where = `($1='all' OR EXTRACT(YEAR FROM r.report_month)::text=$1)
     AND (($3::boolean AND $2='all') OR city.operational_city_id=$2)`;
   const pool = getDatabasePool();
@@ -42,21 +44,21 @@ export async function getMonthlyReports(filters: MonthlyReportFilters, scope: Mo
       r.source_value_state,r.source_city_name,r.source_sheet,r.source_row
       FROM monthly_collection_reports r JOIN reporting_cities city USING(city_id)
       JOIN cities app ON app.city_id=city.operational_city_id
-      WHERE ${where} AND ($4='all' OR r.collection_channel=$4)
+      WHERE ${where} AND ($4='all' OR r.collection_channel=$4) AND NOT $5::boolean
       ORDER BY r.report_month DESC,app.city_name,r.collection_channel`,params),
     pool.query(`SELECT r.report_id::text,TO_CHAR(r.report_month,'YYYY-MM') AS month,
       app.city_id,app.city_name,r.expense_category,r.amount_pkr::text AS amount_pkr,
       r.source_value_state,r.source_city_name,r.source_sheet,r.source_row
       FROM monthly_expense_reports r JOIN reporting_cities city USING(city_id)
       JOIN cities app ON app.city_id=city.operational_city_id
-      WHERE ${where} ORDER BY r.report_month DESC,app.city_name,r.expense_category`,params.slice(0,3)),
+      WHERE ${where} AND NOT $4::boolean ORDER BY r.report_month DESC,app.city_name,r.expense_category`,[...params.slice(0,3),branchScoped]),
     pool.query(`SELECT r.report_id::text,TO_CHAR(r.report_month,'YYYY-MM') AS month,
       app.city_id,app.city_name,r.staff_count,r.source_city_name,r.source_sheet,r.source_row
       FROM monthly_staff_counts r JOIN reporting_cities city USING(city_id)
       JOIN cities app ON app.city_id=city.operational_city_id
-      WHERE ${where} ORDER BY r.report_month DESC,app.city_name`,params.slice(0,3)),
+      WHERE ${where} AND NOT $4::boolean ORDER BY r.report_month DESC,app.city_name`,[...params.slice(0,3),branchScoped]),
     pool.query<{ source_file_name: string; imported_at: Date; reconciliation: unknown }>(
-      'SELECT source_file_name,imported_at,reconciliation FROM report_import_batches WHERE $1::boolean OR target_city_id=$2 OR target_city_id IS NULL ORDER BY batch_id DESC LIMIT 1',[scope.network,scope.cityId]),
+      'SELECT source_file_name,imported_at,reconciliation FROM report_import_batches WHERE NOT $3::boolean AND ($1::boolean OR target_city_id=$2 OR target_city_id IS NULL) ORDER BY batch_id DESC LIMIT 1',[scope.network,scope.cityId,branchScoped]),
     pool.query<{ city_id: string; city_name: string; month: string; amount_pkr: string; collection_count: number }>(`
       WITH period AS (
         SELECT DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi')::date AS month_start,
@@ -73,11 +75,16 @@ export async function getMonthlyReports(filters: MonthlyReportFilters, scope: Mo
         AND collection.collection_status = 'Verified' AND collection.is_demo_record = FALSE
         AND EXISTS (SELECT 1 FROM donation_boxes box WHERE box.box_id = collection.box_id
           AND box.city_id = collection.city_id AND box.is_demo_record = FALSE)
+        AND (NOT $5::boolean OR EXISTS (
+          SELECT 1 FROM branch_box_assignments assignment
+          WHERE assignment.box_id = collection.box_id AND assignment.city_id = collection.city_id
+            AND assignment.branch_id = ANY($6::varchar[])
+        ))
       WHERE ($1 = 'all' OR $1 = period.year)
         AND ($2 = 'all' OR app.city_id = $2)
         AND ($3::boolean OR app.city_id = $4)
       GROUP BY app.city_id, app.city_name, period.month
-      ORDER BY app.city_name`, [year, cityId, scope.network, scope.cityId]),
+      ORDER BY app.city_name`, [year, cityId, scope.network, scope.cityId, branchScoped, branchIds]),
     pool.query<{ month: string; year: string }>(`SELECT
       TO_CHAR(DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi'), 'YYYY-MM') AS month,
       EXTRACT(YEAR FROM CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi')::int::text AS year`),
@@ -118,6 +125,18 @@ export async function getMonthlyReports(filters: MonthlyReportFilters, scope: Mo
   const latestStaff = staffRows.filter(row=>row.month===latestStaffMonth);
   const monthSet = new Set([...collectionRows, ...expenseRows].map(row => String(row.month)));
   if (activeMonth && (year === 'all' || year === activeYear)) monthSet.add(activeMonth);
+  const sortedKnownMonths = [...monthSet].sort();
+  if (sortedKnownMonths.length) {
+    const firstYear = Number(sortedKnownMonths[0].slice(0, 4));
+    const lastYear = Number(sortedKnownMonths.at(-1)!.slice(0, 4));
+    const endMonth = year !== 'all' && year !== activeYear ? 12 : Number(activeMonth.slice(5, 7) || 12);
+    const endYear = year !== 'all' ? Number(year) : lastYear;
+    for (let currentYear = firstYear; currentYear <= endYear; currentYear += 1) {
+      const start = currentYear === firstYear ? Number(sortedKnownMonths[0].slice(5, 7)) : 1;
+      const end = currentYear === endYear ? endMonth : 12;
+      for (let month = start; month <= end; month += 1) monthSet.add(`${currentYear}-${String(month).padStart(2, '0')}`);
+    }
+  }
   const months = [...monthSet].sort();
   const monthly = months.map(month=>{
     const matching = collectionRows.filter(row=>row.month===month);

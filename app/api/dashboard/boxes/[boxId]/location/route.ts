@@ -4,7 +4,7 @@ import { withApiErrors } from '@/lib/api-errors';
 import { getDatabasePool } from '@/lib/db';
 import { getOperationsSession, hasValidRequestOrigin } from '@/lib/operations-auth';
 import { getActiveTeamBranch } from '@/lib/city-branches';
-import { parseBoxCoordinates } from '@/lib/box-coordinates';
+import { isWithinCityReference, parseBoxCoordinates } from '@/lib/box-coordinates';
 
 async function handlePATCH(request: Request, context: { params: Promise<{ boxId: string }> }) {
   const session = await getOperationsSession();
@@ -23,7 +23,8 @@ async function handlePATCH(request: Request, context: { params: Promise<{ boxId:
   const client = await getDatabasePool().connect();
   try {
     await client.query('BEGIN');
-    const current = (await client.query(`SELECT box.latitude, box.longitude FROM donation_boxes box
+    const current = (await client.query(`SELECT box.city_id, box.latitude, box.longitude, reference.coordinates AS city_coordinates
+      FROM donation_boxes box LEFT JOIN location_reference_cities reference ON reference.city_id=box.city_id
       WHERE box.box_id=$1 AND ($4::boolean OR (box.city_id=$2 AND ($3::text IS NULL OR EXISTS (
         SELECT 1 FROM branch_box_assignments assignment
         WHERE assignment.box_id=box.box_id AND assignment.city_id=box.city_id AND assignment.branch_id=$3
@@ -31,6 +32,10 @@ async function handlePATCH(request: Request, context: { params: Promise<{ boxId:
     if (!current) {
       await client.query('ROLLBACK');
       return Response.json({ error: 'This box is not available in your access scope.' }, { status: 404 });
+    }
+    if (!isWithinCityReference(coordinates, current.city_coordinates)) {
+      await client.query('ROLLBACK');
+      return Response.json({ error: 'These coordinates are too far from this box’s city. Verify the location before saving.' }, { status: 400 });
     }
     await client.query('UPDATE donation_boxes SET latitude=$2, longitude=$3 WHERE box_id=$1', [boxId, coordinates.latitude, coordinates.longitude]);
     await client.query(`INSERT INTO activity_audit_log(audit_id,entity_type,entity_id,action,actor_team_id,before_data,after_data)

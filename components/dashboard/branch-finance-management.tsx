@@ -73,6 +73,8 @@ export default function BranchFinanceManagement({ branches, branch, detail, mont
         <span className={`rounded-full px-3 py-1.5 text-xs font-bold uppercase ${detail.branch_status === "active" ? "bg-[#e5f2df] text-[#276431]" : "bg-slate-100 text-slate-600"}`}>{detail.branch_status}</span>
       </section>
 
+      {detail.box_count === 0 && <p role="status" className="rounded-xl border border-[#f0d7a5] bg-[#fff9eb] px-4 py-3 text-sm leading-6 text-[#76561a]">No non-demo donation boxes are currently assigned to this branch. Collection totals include linked boxes only, so zero totals may mean branch assignments need review.</p>}
+
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Selected branch financial summary">
         {[
           { label: "Verified donations", value: formatMoney(detail.verified_collection_pkr), note: `${formatCompactNumber(detail.verified_collection_count)} verified collection records` },

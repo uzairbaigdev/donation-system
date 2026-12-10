@@ -20,3 +20,16 @@ export function hasBoxCoordinates(box: BoxCoordinates): box is { latitude: numbe
   return typeof box.latitude === 'number' && Number.isFinite(box.latitude) && Math.abs(box.latitude) <= 90 &&
     typeof box.longitude === 'number' && Number.isFinite(box.longitude) && Math.abs(box.longitude) <= 180;
 }
+
+export function isWithinCityReference(box: BoxCoordinates, reference: unknown, maxDistanceKm = 150): boolean {
+  if (!hasBoxCoordinates(box) || !reference || typeof reference !== 'object') return true;
+  const values = reference as Record<string, unknown>;
+  const latitude = Number(values.lat), longitude = Number(values.lng);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return true;
+  const radians = (degrees: number) => degrees * Math.PI / 180;
+  const lat1 = radians(latitude), lat2 = radians(box.latitude);
+  const deltaLat = lat2 - lat1, deltaLng = radians(box.longitude - longitude);
+  const haversine = Math.sin(deltaLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLng / 2) ** 2;
+  const distanceKm = 6371 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+  return distanceKm <= maxDistanceKm;
+}

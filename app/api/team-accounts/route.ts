@@ -1,5 +1,5 @@
 import { withApiErrors } from '@/lib/api-errors';
-import { createTeamAccount, updateTeamAccount, isCurrentLoginSession, listTeamAccounts, softDeleteTeamAccount, TeamAccountDeleteError, type TeamRole } from "@/lib/admin-accounts";
+import { createTeamAccount, updateTeamAccount, isCurrentLoginSession, listActiveAssignedBranchIds, listTeamAccounts, softDeleteTeamAccount, TeamAccountDeleteError, type TeamRole } from "@/lib/admin-accounts";
 import { hashPassword } from "@/lib/auth";
 import { SESSION_COOKIE_NAME, verifyUserSession } from "@/lib/session";
 import { getDatabasePool } from "@/lib/db";
@@ -183,12 +183,20 @@ async function handlePOST(request: Request) {
   if (isInquiryOfficer && !assignedAreaIds.length && !assignedAreaSlugs.length) return Response.json({ error: "Assign at least one area to this Inquiry Officer." }, { status: 400 });
   if (assignedAreaSlugs.length && (!isInquiryOfficer || session.role !== "admin")) return Response.json({ error: "Only a City Admin can activate directory areas for an Inquiry Officer." }, { status: 403 });
   if (allowsAreaAssignment && assignedAreaIds.length) {
+    const managerBranchIds = session.role === 'city_manager'
+      ? await listActiveAssignedBranchIds(session.userId, cityId)
+      : undefined;
     const areaCheck = await getDatabasePool().query<{ area_id: string }>(
-      `SELECT area_id FROM managed_areas WHERE city_id = $1 AND status = 'active'
-       AND area_id = ANY($2::text[])`,
-      [cityId, assignedAreaIds],
+      `SELECT area.area_id FROM managed_areas area WHERE area.city_id = $1 AND area.status = 'active'
+       AND area.area_id = ANY($2::text[])
+       AND ($3::boolean OR area.branch_id = ANY($4::varchar[]) OR EXISTS (
+         SELECT 1 FROM area_branch_assignments mapping
+         WHERE mapping.area_id = area.area_id AND mapping.city_id = area.city_id
+           AND mapping.branch_id = ANY($4::varchar[])
+       ))`,
+      [cityId, assignedAreaIds, session.role !== 'city_manager', managerBranchIds ?? []],
     );
-    if (areaCheck.rowCount !== assignedAreaIds.length) return Response.json({ error: "Choose active areas within your assigned city." }, { status: 400 });
+    if (areaCheck.rowCount !== assignedAreaIds.length) return Response.json({ error: session.role === 'city_manager' ? "Choose active areas served by your assigned branches." : "Choose active areas within your assigned city." }, { status: 400 });
   }
   if (assignedAreaSlugs.length) {
     const referenceCheck = await getDatabasePool().query<{ area_slug: string }>(
@@ -240,7 +248,7 @@ export const PATCH = withApiErrors(async(request:Request)=>{
   if(['role','cityId','password','passwordHash'].some(key=>key in body)) return Response.json({error:'Role, city and password cannot be changed through this form.'},{status:400});
   const hasRiderAssignment = 'riderBranchId' in body || 'riderAreaId' in body;
   const riderBranchId=text('riderBranchId'),riderAreaId=text('riderAreaId');
-  if(hasRiderAssignment&&(session.role!=='city_manager'||!riderBranchId||riderBranchId.length>16||!riderAreaId||riderAreaId.length>20)) return Response.json({error:'Choose one active branch and area. Only City Managers can change Rider assignments.'},{status:403});
+  if(hasRiderAssignment&&(session.role!=='admin'||!riderBranchId||riderBranchId.length>40||!riderAreaId||riderAreaId.length>20)) return Response.json({error:'Choose one active branch and area. Only City Admins can change Rider assignments.'},{status:403});
   try {
     const account=await updateTeamAccount({userId,name,email,phone,accountStatus:accountStatus as 'active'|'inactive'|'suspended',employmentStatus:text('employmentStatus'),riderBranchId:hasRiderAssignment?riderBranchId:undefined,riderAreaId:hasRiderAssignment?riderAreaId:undefined,actor:session});
     return Response.json({account},{headers:{'Cache-Control':'no-store'}});

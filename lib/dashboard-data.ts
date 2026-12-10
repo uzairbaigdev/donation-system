@@ -60,7 +60,7 @@ async function readRows(sql: string, parameters?: unknown[]): Promise<DashboardR
         (/(_pkr|_amount|^amount_|^difference_pkr$|^installed_boxes$|^active_boxes$|^inactive_boxes$|^damaged_boxes$|^under_review_boxes$|^verified_count$|^pending_count$|^flagged_count$|^collection_count$|^records$|^boxes$|^tasks$|^completed_tasks$|^needs_attention_boxes$)/i.test(key))
       ) normalized[key] = Number(value);
       else if (typeof value === "string" || typeof value === "number" || typeof value === "boolean" || value === null) normalized[key] = value;
-      else normalized[key] = String(value);
+      else normalized[key] = JSON.stringify(value) ?? String(value);
     }
     return normalized;
   });
@@ -422,6 +422,7 @@ export type CollectionExplorerOptions = {
   status?: string;
   city?: string;
   branchId?: string;
+  branchIds?: string[];
   from?: string;
   to?: string;
   sort?: string;
@@ -431,9 +432,9 @@ export type CollectionExplorerOptions = {
 export async function getCollectionExplorerPage(options: CollectionExplorerOptions = {}) {
   const page = Math.max(1, Math.min(100_000, Math.floor(Number(options.page) || 1)));
   const pageSize = 10;
-  const values: (string | number)[] = [];
-  const where: string[] = ["collection.collection_status <> 'Voided'"];
-  const add = (value: string | number) => {
+  const values: unknown[] = [];
+  const where: string[] = ["collection.collection_status <> 'Voided'", "collection.is_demo_record = FALSE", "box.is_demo_record = FALSE"];
+  const add = (value: unknown) => {
     values.push(value);
     return `$${values.length}`;
   };
@@ -446,7 +447,10 @@ export async function getCollectionExplorerPage(options: CollectionExplorerOptio
   }
   if (options.status && options.status !== "all") where.push(`collection.collection_status = ${add(options.status)}`);
   if (options.city && options.city !== "all") where.push(`collection.city_id = ${add(options.city)}`);
-  if (options.branchId) where.push(`EXISTS (SELECT 1 FROM branch_box_assignments branch_assignment WHERE branch_assignment.box_id=collection.box_id AND branch_assignment.city_id=collection.city_id AND branch_assignment.branch_id=${add(options.branchId)})`);
+  if (options.branchIds) {
+    if (options.branchIds.length === 0) where.push("FALSE");
+    else where.push(`EXISTS (SELECT 1 FROM branch_box_assignments branch_assignment WHERE branch_assignment.box_id=collection.box_id AND branch_assignment.city_id=collection.city_id AND branch_assignment.branch_id = ANY(${add(options.branchIds)}::varchar[]))`);
+  } else if (options.branchId) where.push(`EXISTS (SELECT 1 FROM branch_box_assignments branch_assignment WHERE branch_assignment.box_id=collection.box_id AND branch_assignment.city_id=collection.city_id AND branch_assignment.branch_id=${add(options.branchId)})`);
   if (options.from && /^\d{4}-\d{2}-\d{2}$/.test(options.from)) where.push(`collection.collection_date >= ${add(options.from)}`);
   if (options.to && /^\d{4}-\d{2}-\d{2}$/.test(options.to)) where.push(`collection.collection_date <= ${add(options.to)}`);
   const filterSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
@@ -465,6 +469,7 @@ export async function getCollectionExplorerPage(options: CollectionExplorerOptio
   const offsetParam = add((page - 1) * pageSize);
   const joins = `FROM collections collection
     JOIN cities city ON city.city_id = collection.city_id
+    JOIN donation_boxes box ON box.box_id = collection.box_id AND box.city_id = collection.city_id
     LEFT JOIN partners partner ON partner.partner_id = collection.partner_id
     JOIN riders rider ON rider.rider_id = collection.rider_id
     JOIN team_members rider_user ON rider_user.team_id = rider.team_id`;

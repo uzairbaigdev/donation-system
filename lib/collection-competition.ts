@@ -25,7 +25,7 @@ function toEntries(rows: CompetitionRow[]): CompetitionEntry[] {
   }));
 }
 
-export async function getCollectionCompetition(session: Pick<UserSession, "role" | "userId" | "cityId">): Promise<CollectionCompetitionData> {
+export async function getCollectionCompetition(session: Pick<UserSession, "role" | "userId" | "cityId">, branchIds?: string[]): Promise<CollectionCompetitionData> {
   if (session.role !== "super_admin" && session.role !== "admin" && session.role !== "city_manager" && session.role !== "inquiry_officer") {
     return { cities: [], branches: [], areas: [] };
   }
@@ -87,6 +87,7 @@ export async function getCollectionCompetition(session: Pick<UserSession, "role"
       AND collection.collection_date < (DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi') + INTERVAL '1 month')::date
     WHERE branch.status = 'active'
       AND ($1::text IS NULL OR branch.city_id = $1)
+      AND ($3::varchar[] IS NULL OR branch.branch_id = ANY($3::varchar[]))
       AND ($2::text IS NULL OR EXISTS (
         SELECT 1 FROM inquiry_area_assignments inquiry_assignment
         JOIN managed_areas area ON area.area_id = inquiry_assignment.area_id
@@ -101,7 +102,7 @@ export async function getCollectionCompetition(session: Pick<UserSession, "role"
       ))
     GROUP BY branch.branch_id, city.city_name
     ORDER BY SUM(collection.collection_amount_pkr) DESC NULLS LAST, city.city_name, branch.branch_name
-  `, [cityParam, inquiryParam]);
+  `, [cityParam, inquiryParam, session.role === 'city_manager' ? branchIds ?? [] : null]);
 
   const areaQuery = session.role === "super_admin" || session.role === "admin" || session.role === "city_manager"
     ? pool.query<CompetitionRow>(`
@@ -121,9 +122,18 @@ export async function getCollectionCompetition(session: Pick<UserSession, "role"
           AND collection.collection_date < (DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi') + INTERVAL '1 month')::date
         WHERE area.status = 'active'
           AND ($1::text IS NULL OR area.city_id = $1)
+          AND ($2::varchar[] IS NULL OR EXISTS (
+            SELECT 1 FROM branches scoped_branch
+            WHERE scoped_branch.city_id = area.city_id AND scoped_branch.branch_id = ANY($2::varchar[])
+              AND (area.branch_id = scoped_branch.branch_id OR EXISTS (
+                SELECT 1 FROM area_branch_assignments scoped_area_branch
+                WHERE scoped_area_branch.area_id = area.area_id AND scoped_area_branch.city_id = area.city_id
+                  AND scoped_area_branch.branch_id = scoped_branch.branch_id
+              ))
+          ))
         GROUP BY area.area_id, city.city_name
         ORDER BY SUM(collection.collection_amount_pkr) DESC NULLS LAST, city.city_name, area.area_name
-      `, [cityParam])
+      `, [cityParam, session.role === 'city_manager' ? branchIds ?? [] : null])
     : Promise.resolve({ rows: [] as CompetitionRow[] });
 
   const [cities, branches, areas] = await Promise.all([cityQuery, branchQuery, areaQuery]);
