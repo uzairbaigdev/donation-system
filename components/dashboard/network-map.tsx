@@ -19,7 +19,7 @@ export default function NetworkMap({ cities, inventoryHref, canEdit = false, syn
   const router = useRouter(), selection = useNetworkCity();
   const listRef = useRef<HTMLDivElement>(null), mapRef = useRef<HTMLDivElement>(null), detailsRef = useRef<HTMLDivElement>(null);
   const [gpsHelp, setGpsHelp] = useState(false);
-  const [showDemoBoxes, setShowDemoBoxes] = useState(false);
+  const [showDemoBoxes, setShowDemoBoxes] = useState(true);
   const [localCity, setLocalCity] = useState(initialCity), [pending, startTransition] = useTransition();
   const cityId = selection?.cityId ?? localCity, city = cities.find(item => item.id === cityId), label = city?.name || 'Pakistan';
   const [search, setSearch] = useState(''), [status, setStatus] = useState('all'), [gps, setGps] = useState('all');
