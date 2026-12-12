@@ -19,9 +19,9 @@ export async function enqueueRiderTaskPush(
 ) {
   await client.query(
     `INSERT INTO rider_notification_outbox(event_key,team_id,task_id,title,body,payload)
-     VALUES($1,$2,$3,$4,$5,jsonb_build_object('taskId',$3::text))
+     VALUES($1,$2,$3,$4,$5,jsonb_build_object('taskId',$6::text))
      ON CONFLICT(event_key) DO NOTHING`,
-    [eventKey, teamId, taskId, title.slice(0, 120), body.slice(0, 240)],
+    [eventKey, teamId, taskId, title.slice(0, 120), body.slice(0, 240), taskId],
   );
 }
 
