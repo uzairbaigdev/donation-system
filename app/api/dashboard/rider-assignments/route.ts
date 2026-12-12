@@ -1,8 +1,10 @@
 import { withApiErrors } from '@/lib/api-errors';
 import { randomBytes } from "node:crypto";
+import { after } from "next/server";
 import { revalidateTag } from "next/cache";
 import { getDatabasePool } from "@/lib/db";
 import { getOperationsSession, hasValidRequestOrigin } from "@/lib/operations-auth";
+import { dispatchQueuedRiderPushes, enqueueRiderTaskPush } from "@/lib/rider-push-notifications";
 
 const taskTypes = ["Scheduled Collection", "Box Verification", "Follow-up Visit"] as const;
 
@@ -32,10 +34,11 @@ async function handlePOST(request: Request) {
   }
 
   const client = await getDatabasePool().connect();
+  let enqueueTaskId: string | null = null;
   try {
     await client.query("BEGIN");
-    const riderResult = await client.query<{ rider_id: string; city_id: string; branch_id: string | null }>(`
-      SELECT rider.rider_id, account.city_id, account.branch_id
+    const riderResult = await client.query<{ rider_id: string; team_id: string; city_id: string; branch_id: string | null }>(`
+      SELECT rider.rider_id, rider.team_id, account.city_id, account.branch_id
       FROM riders rider JOIN team_members account USING (team_id)
       WHERE rider.rider_id = $1 AND rider.employment_status = 'Active'
         AND account.account_status = 'active' AND account.deleted_at IS NULL
@@ -96,15 +99,32 @@ async function handlePOST(request: Request) {
       RETURNING task_id
     `, [riderId, boxId, taskDate, taskType, session.userId]);
     const taskId = taskResult.rows[0].task_id;
+    enqueueTaskId = taskId;
+    await enqueueRiderTaskPush(
+      client,
+      `assigned:${taskId}`,
+      rider.team_id,
+      taskId,
+      "New task assigned",
+      `${taskType} at box ${boxId} is scheduled for ${taskDate}.`,
+    );
+    enqueueTaskId = null;
     await client.query(`
       INSERT INTO activity_audit_log (audit_id, entity_type, entity_id, action, actor_team_id, before_data, after_data)
       VALUES ($1, 'rider_task', $2, 'assigned', $3, NULL, $4::jsonb)
     `, [randomBytes(16).toString("hex"), taskId, session.userId, JSON.stringify({ riderId, boxId, taskDate, taskType, status: "Assigned" })]);
     await client.query("COMMIT");
+    after(() => dispatchQueuedRiderPushes({ checkReceipts: false }));
     revalidateTag("dashboard-db-records", { expire: 0 });
     return Response.json({ taskId }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
+    if (enqueueTaskId) {
+      console.error("Could not enqueue Rider task push.", { taskId: enqueueTaskId, error });
+      return Response.json({
+        error: "Rider task assignment was cancelled because its notification could not be queued.",
+      }, { status: 500 });
+    }
     console.error("Could not assign rider task.", error);
     return Response.json({ error: "The rider assignment could not be saved." }, { status: 503 });
   } finally {

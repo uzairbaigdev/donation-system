@@ -1,9 +1,11 @@
 import { randomBytes } from "node:crypto";
+import { after } from "next/server";
 import { revalidateTag } from "next/cache";
 import { withApiErrors } from "@/lib/api-errors";
 import { getDatabasePool } from "@/lib/db";
 import { getActiveTeamBranch } from "@/lib/city-branches";
 import { getOperationsSession, hasValidRequestOrigin } from "@/lib/operations-auth";
+import { dispatchQueuedRiderPushes, enqueueRiderTaskPush } from "@/lib/rider-push-notifications";
 
 const taskTypes = ["Scheduled Collection", "Box Verification", "Follow-up Visit"] as const;
 
@@ -49,6 +51,7 @@ async function handlePOST(request: Request) {
   }
 
   const client = await getDatabasePool().connect();
+  let enqueueTaskId: string | null = null;
   try {
     await client.query("BEGIN");
     const areaBranch = isBranchAdmin
@@ -85,8 +88,8 @@ async function handlePOST(request: Request) {
       return Response.json({ error: isBranchAdmin ? "This area is not assigned to your active branch." : "This branch is not under an active area assigned to you." }, { status: 403 });
     }
 
-    const riderResult = await client.query(`
-      SELECT rider.rider_id
+    const riderResult = await client.query<{ rider_id: string; team_id: string }>(`
+      SELECT rider.rider_id, rider.team_id
       FROM riders rider
       JOIN team_members account ON account.team_id = rider.team_id
       JOIN roles role ON role.role_id = account.role_id AND role.role_key = 'rider'
@@ -103,6 +106,8 @@ async function handlePOST(request: Request) {
       await client.query("ROLLBACK");
       return Response.json({ error: "Choose an active Rider assigned to this branch and area." }, { status: 400 });
     }
+    const rider = riderResult.rows[0];
+    if (!rider) throw new Error("Rider lookup returned no rider.");
 
     const boxResult = await client.query<{ box_id: string }>(`
       SELECT box.box_id
@@ -149,7 +154,7 @@ async function handlePOST(request: Request) {
     const routeId = routeResult.rows[0]?.route_id;
     if (!routeId) throw new Error("Route creation returned no route identifier.");
 
-    await client.query(`
+    const taskResult = await client.query<{ task_id: string; box_id: string }>(`
       INSERT INTO rider_tasks (
         rider_id, box_id, task_date, task_type, task_status, workflow_stage,
         workflow_events, route_id, route_stop_order
@@ -161,17 +166,37 @@ async function handlePOST(request: Request) {
         )), $6, stop.stop_order::smallint
       FROM unnest($2::varchar[]) WITH ORDINALITY AS stop(box_id, stop_order)
       ORDER BY stop.stop_order
+      RETURNING task_id, box_id
     `, [riderId, boxIds, routeDate, taskType, session.userId, routeId]);
+    for (const task of taskResult.rows) {
+      enqueueTaskId = task.task_id;
+      await enqueueRiderTaskPush(
+        client,
+        `assigned:${task.task_id}`,
+        rider.team_id,
+        task.task_id,
+        "New task assigned",
+        `${taskType} at box ${task.box_id} is scheduled for ${routeDate}.`,
+      );
+      enqueueTaskId = null;
+    }
     await client.query(`
       INSERT INTO activity_audit_log (audit_id, entity_type, entity_id, action, actor_team_id, before_data, after_data)
       VALUES ($1, 'rider_route', $2, 'assigned', $3, NULL, $4::jsonb)
     `, [randomBytes(16).toString("hex"), routeId, session.userId, JSON.stringify({ areaId, branchId, riderId, routeDate, boxIds })]);
 
     await client.query("COMMIT");
+    after(() => dispatchQueuedRiderPushes({ checkReceipts: false }));
     revalidateTag("dashboard-db-records", { expire: 0 });
     return Response.json({ routeId, assignedStops: boxIds.length }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
+    if (enqueueTaskId) {
+      console.error("Could not enqueue Rider task push.", { taskId: enqueueTaskId, error });
+      return Response.json({
+        error: "Route assignment was cancelled because a Rider task notification could not be queued.",
+      }, { status: 500 });
+    }
     const databaseError = error as { code?: string; message?: string };
     console.error("Could not assign Rider route.", { code: databaseError.code, message: databaseError.message });
     if (databaseError.code === "42P01" || databaseError.code === "42703") {
