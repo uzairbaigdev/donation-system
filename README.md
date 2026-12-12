@@ -23,23 +23,24 @@ npm --version
 
 ## Run the app on your computer
 
-1. Open Terminal in the project folder.
-2. Install the project packages:
+1. Open PowerShell or a terminal in this folder (the one containing this
+   `package.json`).
+2. Install the exact dependencies recorded in the lockfile:
 
    ```bash
-   npm install
+   npm ci
    ```
 
 3. Make a local settings file:
 
    ```bash
-   cp .env.example .env.local
+   Copy-Item .env.example .env.local
    ```
 
 4. Open `.env.local`. Set `DATABASE_URL` to your PostgreSQL connection URL. Set `AUTH_SECRET` to a long random value. On Mac, you can make one with:
 
    ```bash
-   openssl rand -base64 32
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
    ```
 
    Copy the generated value into `AUTH_SECRET`. Keep `.env.local` private. Do not commit it or send its values in chat.
@@ -53,24 +54,14 @@ npm --version
 
 7. Open [http://localhost:3000](http://localhost:3000).
 
-The database check is at [http://localhost:3000/api/health/database](http://localhost:3000/api/health/database). It should return `{"status":"connected"}` when using this project's local API routes.
+The database check is at [http://localhost:3000/api/health/database](http://localhost:3000/api/health/database). It should return `{"status":"connected"}` when using this project's local API routes. If `npm run dev` reports that `next` is not recognized, install dependencies with `npm ci` from this folder, then retry.
 
-To route the web app's `/api/*` requests through the shared API service, set
-`API_BASE_URL` in `.env.local` to the API origin. In Vercel, add the same
-variable to the web project's environment and redeploy. Requests keep the web
-host in the browser; this setting does not configure the separate Rider app.
-The API project's `WEB_ALLOWED_ORIGINS` must also include the exact web origin
-when the API is called directly from a browser. Calls through this web app's
-same-origin proxy validate the browser origin and forward the API origin.
-Keep `AUTH_SECRET` identical in the web and API deployments so signed sessions
-can be verified. Leave the API's `SESSION_COOKIE_DOMAIN` unset when the web and
-API use separate `vercel.app` domains.
-
-Check the API service's `/api/health/database` endpoint before using the web
-app: it must return `{"status":"connected"}`. At the time this configuration
-was added, the supplied service returned HTTP 503 with
-`{"status":"unavailable"}`, so database-backed web API calls will not work
-until that deployment's database connection is restored.
+To proxy web app `/api/*` requests to the shared API service, set `API_BASE_URL`
+to its origin in `.env.local` and in the web deployment environment. Leave it
+blank to use this app's local API routes. The API deployment must be healthy
+and configured with the web origin where required. Keep `AUTH_SECRET` the same
+in both deployments so signed sessions can be verified. This setting does not
+configure the Rider mobile app.
 
 ## Rider app integration
 
@@ -127,7 +118,8 @@ The demo sign-in accounts and their local-only password are documented in [datab
 - **City Admin** uses `/dashboard/admin`. It can create or remove Branch Admin and Rider accounts in its assigned city.
 - **Branch Admin** uses `/dashboard/manager`. It can create or remove Rider accounts in its assigned city.
 - **Inquiry Officer** uses `/dashboard/inquiry`. It can view assigned area reports, create branches and Riders within assigned areas, and plan map-based Rider routes with ordered stops.
-- **Rider** uses `/dashboard/rider` and sees their own tasks and records.
+- **Rider** uses `/dashboard/rider` for assigned work, task updates, and
+  collection submission.
 
 The Inquiry Officer route planner builds ordered stop assignments and Google Maps directions links. It does not embed a map or require a Google Maps API key. To keep links compatible with mobile browsers, routes are split into legs with up to five stops, and consecutive legs share an endpoint.
 
@@ -164,12 +156,17 @@ npm run test:smoke -- http://127.0.0.1:3100
 
 The smoke command starts and stops the local production app itself. It checks public pages, dashboard access rules for all four roles found in the database, collection and field-log API permissions, city limits, database health, invalid sign-in, and logout. It does not create or delete accounts. It does not test a successful password sign-in or account changes.
 
-## Current limits
+## Current scope and limitations
 
-- City Admin and Branch Admin operations are view-only. Editing, assigning, verifying, and reconciling operational records are not implemented yet.
-- Riders can view their tasks and records but cannot update tasks or submit collections.
-- Successful password sign-in and account create/delete need a separate acceptance test with safe test accounts.
-- The public leaderboard is open to visitors. Review it before using real organization data.
+- Rider task and collection workflows are implemented in the Manager web app;
+  the separate Expo client is in `rider-mobile/mobile/` and uses the Manager
+  backend. See the Rider integration section for setup and migration needs.
+- Database-backed pages require a reachable PostgreSQL database, the current
+  schema, and any feature migrations listed in [database/README.md](database/README.md).
+- Monthly history stays empty until the authoritative source workbook is
+  provided and imported. See [REAL_DATA.md](REAL_DATA.md).
+- The public leaderboard is accessible to visitors. Review its displayed data
+  before using real organization information.
 
 ## What Git should ignore
 
